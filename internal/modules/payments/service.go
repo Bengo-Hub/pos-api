@@ -2102,10 +2102,14 @@ func (s *Service) resolveLineCosts(ctx context.Context, tenantID uuid.UUID, line
 		return costs, uoms
 	}
 
+	// Tenant-wide rows only: cost_price lives on the outlet_id IS NULL row. An outlet-scoped row
+	// (an availability toggle with empty metadata) for the same SKU used to win at random and book
+	// the sale's COGS at 0, the same clobber orders.CatalogCacheBySKU guards against.
 	overrides, err := s.client.POSCatalogOverride.Query().
 		Where(
 			entcatalogoverride.TenantID(tenantID),
 			entcatalogoverride.InventorySkuIn(skus...),
+			entcatalogoverride.OutletIDIsNil(),
 		).
 		All(ctx)
 	if err != nil {
