@@ -709,9 +709,11 @@ func (h *POSOrderHandler) enrichSingleOrder(ctx context.Context, tenantID uuid.U
 func computeOrderProfit(o *ent.POSOrder, costBySKU map[string]float64) (profit, marginPct float64) {
 	var netRevenue float64
 	for _, al := range AttributeOrderLines(o) {
-		lineNetRevenue := al.Revenue - al.Tax
+		// LineProfit prefers the cost booked at sale, so a later purchase at a new buying price
+		// never changes the profit of a sale already made.
+		lineNetRevenue, _, lineProfit := LineProfit(al, costBySKU[al.SKU])
 		netRevenue += lineNetRevenue
-		profit += lineNetRevenue - costBySKU[al.SKU]*al.Quantity
+		profit += lineProfit
 	}
 	if netRevenue != 0 {
 		marginPct = profit / netRevenue * 100
