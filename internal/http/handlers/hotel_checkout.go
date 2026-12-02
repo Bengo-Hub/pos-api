@@ -238,6 +238,11 @@ func (h *HotelHandler) checkDeskTender(ctx context.Context, tid uuid.UUID, metho
 	if used {
 		return deskTender{}, http.StatusConflict, deskCodeUsedError(codeMethod, ref)
 	}
+	// Treasury knows codes used outside POS (an invoice, an ordering order). Same bounded,
+	// fail-open check as the till; asked here, before any transaction opens.
+	if payments.TreasuryCodeUsed(ctx, h.treasuryClient, h.log, chi.URLParamFromCtx(ctx, "tenantID"), codeMethod, ref) {
+		return deskTender{}, http.StatusConflict, deskCodeUsedError(codeMethod, ref)
+	}
 	return deskTender{Method: method, Reference: ref, Label: lbl}, 0, nil
 }
 
@@ -257,7 +262,8 @@ func deskCodeUsedError(codeMethod, ref string) error {
 
 // recheckDeskCode runs the duplicate check again right before a desk payment is written, which
 // closes most of the window between checkDeskTender and the write (the pay upfront check-in runs
-// the CRM link and the check-in transaction in between). Like the till's check it is not a lock.
+// the CRM link and the check-in transaction in between). recordFolioPayment takes the till's
+// advisory code lock first, so inside SettleFolio's transaction the recheck is race free.
 func (h *HotelHandler) recheckDeskCode(ctx context.Context, db *ent.Client, tid uuid.UUID, tender deskTender) error {
 	codeMethod := deskCodeMethod(tender.Method)
 	if codeMethod == "" || tender.Reference == "" {
@@ -495,6 +501,13 @@ func (h *HotelHandler) recordFolioPayment(
 	amount float64, tender deskTender, roomRevenueAmount, posChargeAmount float64, recordedBy uuid.UUID,
 ) (intentID, initiateURL, status string, err error) {
 	method, reference := tender.Method, tender.Reference
+	// Same advisory lock as the till, held until db's transaction ends, so two desks (or a desk
+	// and a till) keying one code at once cannot both pass the recheck below.
+	if deskCodeMethod(method) != "" && reference != "" {
+		if err := payments.LockManualCodeForGuest(r.Context(), db, tid, guestID, reference); err != nil {
+			return "", "", "", fmt.Errorf("lock the payment code: %w", err)
+		}
+	}
 	if err := h.recheckDeskCode(r.Context(), db, tid, tender); err != nil {
 		return "", "", "", err
 	}

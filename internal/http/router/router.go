@@ -281,7 +281,9 @@ func New(
 			// public. It only forwards the server-issued intent_id to treasury (treasury validates the
 			// intent), so the intent_id is the capability; requiring POS auth here 401s the handoff.
 			if payments != nil {
-				pub.Post("/{tenantID}/pos/payments/initiate", payments.ProxyInitiate)
+				// Each call can push a payment prompt to a phone, so it is bounded per intent and IP.
+				pub.With(outletmw.InitiateRateLimit(redisClient, log, outletmw.DefaultInitiateRateLimitConfig())).
+					Post("/{tenantID}/pos/payments/initiate", payments.ProxyInitiate)
 			}
 		})
 

@@ -128,7 +128,11 @@ func (s *TreasurySubscriber) subscribePaymentSuccess(js nats.JetStreamContext) e
 		// Gateway-resolved payer name (Paystack customer; M-Pesa STK carries none) → stamped onto
 		// the POS payment so the receipt shows who paid for online payments.
 		payerName, _ := evt.Payload["payer_name"].(string)
-		if err := s.paymentSvc.ConfirmPaymentByIntentID(context.Background(), tenantID, intentID, settled, payerName); err != nil {
+		paymentRef, _ := evt.Payload["payment_reference"].(string)
+		if paymentRef == "" {
+			paymentRef, _ = evt.Payload["provider_reference"].(string)
+		}
+		if err := s.paymentSvc.ConfirmPaymentByIntentID(context.Background(), tenantID, intentID, settled, payerName, paymentRef); err != nil {
 			s.log.Error("treasury.payment.succeeded: confirm payment", zap.String("intent", intentID), zap.Error(err))
 		}
 	}, nats.Durable("pos-treasury-payment-succeeded"), nats.ManualAck())

@@ -106,7 +106,7 @@ func TestTreasuryOutcomeResolvesPendingFolioPayments(t *testing.T) {
 	}
 	ok, bad := pending("intent-ok"), pending("intent-bad")
 
-	if err := svc.ConfirmPaymentByIntentID(ctx, tid, "intent-ok", 750, ""); err != nil {
+	if err := svc.ConfirmPaymentByIntentID(ctx, tid, "intent-ok", 750, "", ""); err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
 	if err := svc.FailPaymentByIntentID(ctx, "intent-bad"); err != nil {
@@ -119,7 +119,7 @@ func TestTreasuryOutcomeResolvesPendingFolioPayments(t *testing.T) {
 		t.Errorf("failed folio payment status = %s, want failed", p.Status)
 	}
 	// An intent nobody holds is still an error, as before.
-	if err := svc.ConfirmPaymentByIntentID(ctx, tid, "intent-unknown", 0, ""); err == nil {
+	if err := svc.ConfirmPaymentByIntentID(ctx, tid, "intent-unknown", 0, "", ""); err == nil {
 		t.Error("confirm of an unknown intent succeeded, want an error")
 	}
 }

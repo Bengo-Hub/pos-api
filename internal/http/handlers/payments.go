@@ -253,6 +253,11 @@ func (h *PaymentHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Requ
 		jsonError(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
+	if errors.Is(err, payments.ErrManualCodeUsed) {
+		h.log.Warn("create payment intent refused: manual code already used", zap.Error(err))
+		jsonErrorWithCode(w, strings.TrimPrefix(err.Error(), "payments: "), "DUPLICATE_PAYMENT_REFERENCE", http.StatusConflict)
+		return
+	}
 	if err != nil {
 		h.log.Error("create payment intent failed", zap.Error(err))
 		jsonError(w, err.Error(), http.StatusBadRequest)
@@ -398,13 +403,21 @@ func (h *PaymentHandler) ProxyInitiate(w http.ResponseWriter, r *http.Request) {
 		ReturnURL:     input.ReturnURL,
 	})
 	if err != nil {
-		h.log.Error("initiate intent proxy failed", zap.Error(err))
-		jsonError(w, err.Error(), http.StatusBadGateway)
+		// Public route: the upstream error carries treasury's URL, status and body, which an
+		// anonymous caller must not see. The detail stays in the log.
+		h.log.Error("initiate intent proxy failed",
+			zap.String("tenant", tenantSlug), zap.String("intent_id", input.IntentID),
+			zap.String("method", input.PaymentMethod), zap.Error(err))
+		jsonError(w, proxyInitiateFailedMessage, http.StatusBadGateway)
 		return
 	}
 
 	jsonOK(w, resp)
 }
+
+// proxyInitiateFailedMessage is the only error text the public initiate proxy returns for an
+// upstream failure.
+const proxyInitiateFailedMessage = "We couldn't start the payment. No money was taken. Please try again or choose another way to pay."
 
 // quotationFromCartInput is the pos-ui Add Sale "Save as Quotation" body.
 type quotationFromCartInput struct {

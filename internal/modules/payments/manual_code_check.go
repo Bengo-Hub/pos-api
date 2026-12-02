@@ -3,14 +3,18 @@ package payments
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/pospayment"
 	"github.com/bengobox/pos-service/internal/ent/roomfoliopayment"
+	"github.com/bengobox/pos-service/internal/ent/roomguest"
 )
 
 // NormalizeManualCode applies the till's rules for a cashier-entered code to a payment taken
@@ -46,6 +50,55 @@ func folioMethodSpellings(method string) []string {
 		return []string{"mpesa_manual", "mpesa", "manual"}
 	}
 	return []string{method}
+}
+
+// ErrManualCodeUsed matches (errors.Is) the refusal of a manual mobile money code that already
+// settled another payment, here or in treasury. Handlers answer it with 409.
+var ErrManualCodeUsed = errors.New("manual payment code already used")
+
+// codeUsedError keeps the cashier-facing wording while matching ErrManualCodeUsed.
+type codeUsedError struct{ msg string }
+
+func (e *codeUsedError) Error() string        { return e.msg }
+func (e *codeUsedError) Is(target error) bool { return target == ErrManualCodeUsed }
+
+// manualCodeUsedErr is the refusal shown to the cashier for a code already used.
+func manualCodeUsedErr(method, code string) error {
+	return &codeUsedError{msg: fmt.Sprintf("payments: %s code %q has already been used to settle another sale", manualTenderName(method), code)}
+}
+
+// manualCodeLock is a query predicate that takes a transaction-scoped advisory lock on
+// (tenant, code) when Postgres evaluates it. Ent's Tx has no raw Exec here, so the lock rides on a
+// query of a row the caller knows exists, which makes Postgres evaluate it. Two people keying the
+// same code at the same moment would otherwise both pass the reuse check before either commits.
+// The lock is released when the transaction ends.
+func manualCodeLock(tenantID uuid.UUID, code string) func(*entsql.Selector) {
+	key := tenantID.String() + ":" + strings.ToUpper(strings.TrimSpace(code))
+	return func(s *entsql.Selector) {
+		s.Where(entsql.P(func(b *entsql.Builder) {
+			// Advisory locks are Postgres only; the SQLite unit-test database skips the lock.
+			if b.Dialect() != dialect.Postgres {
+				b.WriteString("1 = 1")
+				return
+			}
+			b.WriteString("(SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(").Arg(key).WriteString("))) AS manual_code_lock) = 1")
+		}))
+	}
+}
+
+// lockManualCode takes the code lock in the till's transaction, anchored on the order row it
+// already locked.
+func lockManualCode(ctx context.Context, tx *ent.Tx, tenantID, orderID uuid.UUID, code string) error {
+	_, err := tx.POSOrder.Query().Where(posorder.ID(orderID), manualCodeLock(tenantID, code)).Exist(ctx)
+	return err
+}
+
+// LockManualCodeForGuest takes the same code lock for a hotel desk payment, anchored on the stay's
+// guest row. db must be the transaction the folio payment is written in; on the plain client the
+// lock ends with its own statement and only the reuse check remains.
+func LockManualCodeForGuest(ctx context.Context, db *ent.Client, tenantID, guestID uuid.UUID, code string) error {
+	_, err := db.RoomGuest.Query().Where(roomguest.ID(guestID), manualCodeLock(tenantID, code)).Exist(ctx)
+	return err
 }
 
 // ManualCodeUsed reports whether an M-Pesa, MTN MoMo or Airtel Money code has already settled a

@@ -503,6 +503,11 @@ func (s *Service) CreatePaymentIntent(ctx context.Context, req RecordPaymentRequ
 	// For manual payments use the cashier-entered ref; otherwise leave it unset — it's backfilled
 	// with the treasury intent id once that call completes.
 	cashRef := req.ExternalRef
+	// Treasury knows codes used outside POS (an invoice, an ordering order). Asked before the
+	// transaction opens so no row or advisory lock is held across the network call.
+	if isCodeCheckedManualTender(req.TenderMethod) && cashRef != "" && s.treasuryCodeUsed(ctx, req.TenantSlug, req.TenderMethod, cashRef) {
+		return nil, manualCodeUsedErr(req.TenderMethod, cashRef)
+	}
 	// Lock the order row for a fresh outstanding-balance check + payment insert: two concurrent
 	// cash submissions for the same order (double-tap "Pay", or two tenders racing in a fast
 	// split-payment flow) previously both used the outstanding balance computed once at the top
@@ -515,7 +520,7 @@ func (s *Service) CreatePaymentIntent(ctx context.Context, req RecordPaymentRequ
 	if txErr != nil {
 		return nil, fmt.Errorf("payments: start transaction: %w", txErr)
 	}
-	if _, err = tx.POSOrder.Query().Where(posorder.ID(order.ID), posorder.TenantID(req.TenantID)).ForUpdate().Only(ctx); err != nil {
+	if err = lockOrderRow(ctx, tx, req.TenantID, order.ID); err != nil {
 		_ = tx.Rollback()
 		return nil, fmt.Errorf("payments: lock order: %w", err)
 	}
@@ -551,14 +556,20 @@ func (s *Service) CreatePaymentIntent(ctx context.Context, req RecordPaymentRequ
 	// from. Reject a code that's already settled another completed payment for this tenant.
 	// MTN MoMo and Airtel Money codes get the same check, each scoped to its own method.
 	if isCodeCheckedManualTender(req.TenderMethod) && cashRef != "" {
-		reused, rerr := s.isManualCodeReused(ctx, req.TenantID, req.TenderMethod, cashRef)
+		// Serialise every payment carrying this code in this tenant until this one commits, so a
+		// second till cannot pass the check below before this row lands.
+		if lerr := lockManualCode(ctx, tx, req.TenantID, order.ID, cashRef); lerr != nil {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("payments: lock %s code: %w", manualTenderName(req.TenderMethod), lerr)
+		}
+		reused, rerr := ManualCodeUsed(ctx, tx.Client(), req.TenantID, req.TenderMethod, cashRef)
 		if rerr != nil {
 			_ = tx.Rollback()
 			return nil, fmt.Errorf("payments: check %s code reuse: %w", manualTenderName(req.TenderMethod), rerr)
 		}
 		if reused {
 			_ = tx.Rollback()
-			return nil, fmt.Errorf("payments: %s code %q has already been used to settle another sale", manualTenderName(req.TenderMethod), cashRef)
+			return nil, manualCodeUsedErr(req.TenderMethod, cashRef)
 		}
 	}
 
@@ -632,12 +643,49 @@ func (s *Service) isMpesaManualCodeReused(ctx context.Context, tenantID uuid.UUI
 	return s.isManualCodeReused(ctx, tenantID, "mpesa_manual", code)
 }
 
+// treasuryRefCheckTimeout bounds the treasury reference check. Fixed by the owner's rule: a sale
+// never waits on another service for longer than this.
+const treasuryRefCheckTimeout = 1500 * time.Millisecond
+
+// treasuryCodeUsed asks treasury whether a manual code already settled a payment outside POS. It
+// fails open: no client, no tenant slug, a timeout or any error lets the sale go on with a Warn
+// log, because the local check still runs and a sale never stalls on a dependency. Not retried:
+// one bounded attempt is the whole budget.
+func (s *Service) treasuryCodeUsed(ctx context.Context, tenantSlug, method, code string) bool {
+	return TreasuryCodeUsed(ctx, s.treasuryClient, s.log, tenantSlug, method, code)
+}
+
+// TreasuryCodeUsed is the till's treasury reference check, shared with the hotel desk. Only the
+// M-Pesa, MTN MoMo and Airtel Money codes are asked about; it fails open as treasuryCodeUsed says.
+func TreasuryCodeUsed(ctx context.Context, tc *treasury.Client, log *zap.Logger, tenantSlug, method, code string) bool {
+	method = canonicalTenderMethod(method)
+	if !isCodeCheckedManualTender(method) || strings.TrimSpace(code) == "" {
+		return false
+	}
+	if tc == nil || tenantSlug == "" {
+		log.Warn("payments: treasury reference check skipped, failing open",
+			zap.Bool("no_client", tc == nil), zap.String("method", method))
+		return false
+	}
+	cctx, cancel := context.WithTimeout(ctx, treasuryRefCheckTimeout)
+	defer cancel()
+	res, err := tc.CheckPaymentReference(cctx, tenantSlug, code, method)
+	if err != nil {
+		log.Warn("payments: treasury reference check failed, failing open (code not checked against invoices and orders)",
+			zap.String("tenant", tenantSlug), zap.String("method", method), zap.Error(err))
+		return false
+	}
+	if res.Used {
+		log.Info("payments: manual code refused, treasury already holds it",
+			zap.String("tenant", tenantSlug), zap.String("method", method), zap.String("treasury_message", res.Message))
+	}
+	return res.Used
+}
+
 // isManualCodeReused reports whether a manual tender code has already settled a completed
 // payment of the same network for this tenant, at the till or at the hotel desk: the till and the
-// desk share ManualCodeUsed, so one code cannot settle a sale and a room folio both. Queries the
-// non-transactional client rather than the enclosing tx: this is a fraud-deterrence check on a
-// code a cashier retypes from an SMS, not a financial-precision invariant like the
-// outstanding-balance row lock, so the narrow read/insert race window is an acceptable trade-off.
+// desk share ManualCodeUsed, so one code cannot settle a sale and a room folio both. The till's
+// own payment path does not use this; it checks inside its transaction under lockManualCode.
 func (s *Service) isManualCodeReused(ctx context.Context, tenantID uuid.UUID, method, code string) (bool, error) {
 	return ManualCodeUsed(ctx, s.client, tenantID, method, code)
 }
@@ -978,7 +1026,7 @@ func staffCreditFromOrder(order *ent.POSOrder) (staffID uuid.UUID, months int, o
 // captured (0 = unknown): when it differs from the pending row's opening amount, the row is
 // corrected so paid_total only ever counts money that was really collected — an intent
 // opened for the full total but partially captured must not flip the order to paid.
-func (s *Service) ConfirmPaymentByIntentID(ctx context.Context, tenantID uuid.UUID, intentID string, settledAmount float64, payerName string) error {
+func (s *Service) ConfirmPaymentByIntentID(ctx context.Context, tenantID uuid.UUID, intentID string, settledAmount float64, payerName, paymentRef string) error {
 	// A hotel desk payment (SettleFolio) carries the intent on its folio payment, not on a till
 	// payment row.
 	folio, ferr := resolveFolioPaymentsByIntent(ctx, s.client, intentID, StatusCompleted, settledAmount)
@@ -1019,6 +1067,11 @@ func (s *Service) ConfirmPaymentByIntentID(ctx context.Context, tenantID uuid.UU
 		// "Paid by: <name>" for online payments when no customer was keyed in at the till.
 		if payerName != "" {
 			data["payer_name"] = payerName
+		}
+		// The reference a person recognises (M-PESA receipt, gateway reference), shown as the
+		// payment's Reference No instead of the treasury intent id kept in external_reference.
+		if paymentRef != "" {
+			data["payment_reference"] = paymentRef
 		}
 		upd = upd.SetPaymentData(data)
 		if _, err := upd.Save(ctx); err != nil {
@@ -1418,6 +1471,11 @@ func (s *Service) runTreasuryIntentCreate(ctx context.Context, paymentID uuid.UU
 		return
 	}
 	intent, err := s.treasuryClient.CreateIntent(ctx, tenantSlug, orderID.String(), intentReq)
+	if msg, dup := duplicateReferenceMessage(err); dup {
+		// Terminal: the code already paid something else in treasury. Retrying can never succeed.
+		s.flagReferenceConflict(ctx, paymentID, orderID, msg)
+		return
+	}
 	if err != nil {
 		s.log.Warn("treasury intent create deferred — awaiting reconciler",
 			zap.String("order_id", orderID.String()), zap.String("payment_id", paymentID.String()), zap.Error(err))

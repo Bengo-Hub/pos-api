@@ -223,6 +223,28 @@ func (c *Client) rawRequest(ctx context.Context, method, fullURL string, body []
 	return respBody, nil
 }
 
+// ReferenceCheckResponse is treasury's answer on a manual payment code.
+type ReferenceCheckResponse struct {
+	Used    bool   `json:"used"`
+	Message string `json:"message"`
+}
+
+// CheckPaymentReference asks treasury whether a manual mobile money code already settled a payment
+// of this tenant anywhere treasury knows of (an invoice, an ordering order, another POS sale).
+// GET /api/v1/s2s/{tenant}/payments/reference-check. The caller bounds it with its own deadline.
+func (c *Client) CheckPaymentReference(ctx context.Context, tenantSlug, ref, method string) (*ReferenceCheckResponse, error) {
+	q := url.Values{"ref": {ref}, "method": {method}}
+	raw, err := c.getRaw(ctx, fmt.Sprintf("%s/api/v1/s2s/%s/payments/reference-check?%s", c.baseURL, url.PathEscape(tenantSlug), q.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	var out ReferenceCheckResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("treasury: decode reference check: %w", err)
+	}
+	return &out, nil
+}
+
 func (c *Client) getRaw(ctx context.Context, fullURL string) (json.RawMessage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {

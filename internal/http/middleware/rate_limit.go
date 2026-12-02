@@ -1,6 +1,9 @@
 package middleware
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -52,6 +55,63 @@ func IPRateLimit(rc *redis.Client, log *zap.Logger, cfg RateLimitConfig) func(ht
 			p := r.URL.Path
 			return strings.HasSuffix(p, "/stream") || strings.HasSuffix(p, "/payment-status") || strings.HasSuffix(p, "/catalog/version")
 		},
+	})
+}
+
+// DefaultInitiateRateLimitConfig bounds payment prompts on the public initiate proxy: 3 prompts per
+// intent per client IP per minute. A payer who mistypes a phone number retries once or twice; more
+// than that is someone pushing prompts at a stranger's phone through a leaked intent id.
+func DefaultInitiateRateLimitConfig() RateLimitConfig {
+	return RateLimitConfig{Requests: 3, Window: 60 * time.Second}
+}
+
+// initiateBodyPeekLimit caps how much of the initiate body is read to find intent_id; the real body
+// is a few hundred bytes.
+const initiateBodyPeekLimit = 8 << 10
+
+// intentIDFromBody reads intent_id from a JSON body and puts the body back for the handler.
+func intentIDFromBody(r *http.Request) string {
+	if r.Body == nil {
+		return ""
+	}
+	peek, err := io.ReadAll(io.LimitReader(r.Body, initiateBodyPeekLimit))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(peek), r.Body), r.Body}
+	if err != nil {
+		return ""
+	}
+	var body struct {
+		IntentID string `json:"intent_id"`
+	}
+	_ = json.Unmarshal(peek, &body)
+	return strings.TrimSpace(body.IntentID)
+}
+
+// InitiateRateLimit limits the public payment initiate proxy per intent and client IP on
+// shared-ratelimit (exact across replicas, per-pod fallback while Redis is down). A request with no
+// intent_id is counted under one shared "none" bucket per IP rather than skipped.
+func InitiateRateLimit(rc *redis.Client, log *zap.Logger, cfg RateLimitConfig) func(http.Handler) http.Handler {
+	if cfg.Requests <= 0 {
+		cfg = DefaultInitiateRateLimitConfig()
+	}
+	// A nil Redis client still limits through the in-process fallback.
+	var rdb redis.UniversalClient
+	if rc != nil {
+		rdb = rc
+	}
+	limiter := sharedratelimit.NewLimiter(rdb, log, "pos-initiate")
+	intentKey := func(r *http.Request) string {
+		if id := intentIDFromBody(r); id != "" {
+			return "intent:" + id
+		}
+		return "intent:none"
+	}
+	return limiter.MiddlewareWith(sharedratelimit.CompositeKey(intentKey, sharedratelimit.IPKey), sharedratelimit.Options{
+		Limit:  cfg.Requests,
+		Window: cfg.Window,
+		Name:   "initiate",
 	})
 }
 

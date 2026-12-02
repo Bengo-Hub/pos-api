@@ -82,6 +82,10 @@ func (r *TreasuryIntentReconciler) runOnce(ctx context.Context) error {
 	}
 
 	for _, payment := range pending {
+		// Treasury refused this payment's code for good (flagReferenceConflict); never retry it.
+		if hasReferenceConflict(payment) {
+			continue
+		}
 		method, _ := payment.PaymentData["method"].(string)
 		if !isCashMethod(method) {
 			// on_account/complimentary/customer_credit payments never get a treasury intent —
