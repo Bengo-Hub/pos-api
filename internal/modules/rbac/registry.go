@@ -1,70 +1,72 @@
 package rbac
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
-	"time"
+
+	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/ent/posrolev2"
+	"github.com/bengobox/pos-service/internal/rolesync"
 )
 
-// RegistryRole is one role in the catalogue pushed to auth-api's Role registry.
-type RegistryRole struct {
-	RoleCode    string `json:"role_code"`
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	Scope       string `json:"scope,omitempty"`
-}
+// ServiceTag is pos's service name and role scope in auth-api's role registry.
+const ServiceTag = "pos"
 
-// syncServiceRolesRequest mirrors auth-api's expected body for POST /api/v1/s2s/roles/sync.
-type syncServiceRolesRequest struct {
-	Service string         `json:"service"`
-	Roles   []RegistryRole `json:"roles"`
-}
+// platformOwnedRoles are PLATFORM-level cross-service roles owned by auth's own seed (scope
+// "platform"). They are never pushed under scope "pos", or the push would reclassify them.
+var platformOwnedRoles = map[string]bool{"admin": true, "manager": true}
 
-// registryHTTPClient is a short-timeout client for the best-effort registry push.
-var registryHTTPClient = &http.Client{Timeout: 15 * time.Second}
-
-// PushRolesToAuthRegistry upserts pos's role catalogue into auth-api's shared Role registry so
-// that (a) auth-ui can assign these roles to members and (b) global→service role resolution stays
-// consistent. Auth reconciles by the UNIQUE `role_code` (update-or-create, never prune), so this
-// is fully idempotent and safe to run on every seed/startup. Each role is scope-tagged "pos".
+// SSOCatalogue is the role catalogue pos pushes to auth-api's POST /api/v1/s2s/roles/sync
+// (internal/rolesync) as one complete catalogue, so auth-ui can assign the roles and auth knows
+// they belong to pos. It is what pos used to push in two parts, read from the database so it can
+// never drift from the seed:
+//   - every global system role (tenant_id NULL) with its permission codes, as cmd/seed wrote them;
+//   - every tenant's custom role, which CreateRole used to push one at a time. Auth role codes are
+//     global, so a custom role is listed once, without permissions (they differ per tenant).
 //
-// Best-effort by design: a nil/empty authURL or apiKey is a no-op (skips silently, like erp/
-// library), and a transport/HTTP error is returned for the caller to log — it must NEVER fail the
-// seed or a role-create request, because resolution also works pos-side by role_code regardless.
-func PushRolesToAuthRegistry(ctx context.Context, authURL, apiKey string, roles []RegistryRole) error {
-	authURL = strings.TrimSpace(authURL)
-	apiKey = strings.TrimSpace(apiKey)
-	if authURL == "" || apiKey == "" || len(roles) == 0 {
-		return nil
+// admin and manager are left out (platformOwnedRoles). Auth records the permissions only.
+func SSOCatalogue(ctx context.Context, client *ent.Client) ([]rolesync.Role, error) {
+	system, err := client.POSRoleV2.Query().
+		Where(posrolev2.IsSystemRole(true), posrolev2.TenantIDIsNil()).
+		WithPermissions().
+		All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("pos role catalogue: system roles: %w", err)
 	}
-	// Default the scope tag to "pos" for any role that didn't set it.
-	for i := range roles {
-		if roles[i].Scope == "" {
-			roles[i].Scope = "pos"
+	custom, err := client.POSRoleV2.Query().
+		Where(posrolev2.IsSystemRole(false), posrolev2.TenantIDNotNil()).
+		All(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("pos role catalogue: custom roles: %w", err)
+	}
+	return ssoCatalogueFrom(system, custom), nil
+}
+
+// ssoCatalogueFrom builds the catalogue from loaded rows: system roles first, so a custom role
+// can never replace a system role of the same code.
+func ssoCatalogueFrom(system, custom []*ent.POSRoleV2) []rolesync.Role {
+	out := make([]rolesync.Role, 0, len(system)+len(custom))
+	seen := map[string]bool{}
+	for _, r := range system {
+		code := strings.TrimSpace(r.RoleCode)
+		if platformOwnedRoles[code] || seen[code] {
+			continue
 		}
+		seen[code] = true
+		perms := make([]string, 0, len(r.Edges.Permissions))
+		for _, p := range r.Edges.Permissions {
+			perms = append(perms, p.PermissionCode)
+		}
+		out = append(out, rolesync.Role{Code: code, Name: r.Name, Description: r.Description, Scope: ServiceTag, Permissions: perms})
 	}
-	buf, err := json.Marshal(syncServiceRolesRequest{Service: "pos", Roles: roles})
-	if err != nil {
-		return err
+	for _, r := range custom {
+		code := strings.TrimSpace(r.RoleCode)
+		if platformOwnedRoles[code] || seen[code] {
+			continue
+		}
+		seen[code] = true
+		out = append(out, rolesync.Role{Code: code, Name: r.Name, Description: r.Description, Scope: ServiceTag})
 	}
-	url := strings.TrimRight(authURL, "/") + "/api/v1/s2s/roles/sync"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-API-Key", apiKey)
-	resp, err := registryHTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("role registry sync: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("role registry sync: HTTP %d", resp.StatusCode)
-	}
-	return nil
+	return out
 }

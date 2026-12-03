@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/pos-service/internal/modules/rbac"
+	"github.com/bengobox/pos-service/internal/rolesync"
 )
 
 // RBACHandler handles RBAC-related operations.
@@ -19,23 +20,23 @@ type RBACHandler struct {
 	logger      *zap.Logger
 	rbacService *rbac.Service
 	rbacRepo    rbac.Repository
-	// authURL + authAPIKey enable best-effort push of tenant CUSTOM roles to auth's Role registry
-	// on create, so admins can also assign them via auth-ui (SSO). Empty = skip (pos still resolves
-	// custom roles locally by role_code).
-	authURL    string
-	authAPIKey string
+	// roleSync re-pushes the role catalogue to auth's Role registry after a tenant creates, renames
+	// or deletes a custom role, so admins can also assign it via auth-ui (SSO). Nil = no push (pos
+	// still resolves custom roles locally by role_code).
+	roleSync *rolesync.Syncer
 }
 
 // NewRBACHandler creates a new RBAC handler.
-func NewRBACHandler(logger *zap.Logger, rbacService *rbac.Service, rbacRepo rbac.Repository, authURL, authAPIKey string) *RBACHandler {
+func NewRBACHandler(logger *zap.Logger, rbacService *rbac.Service, rbacRepo rbac.Repository) *RBACHandler {
 	return &RBACHandler{
 		logger:      logger,
 		rbacService: rbacService,
 		rbacRepo:    rbacRepo,
-		authURL:     authURL,
-		authAPIKey:  authAPIKey,
 	}
 }
+
+// SetRoleSync wires the syncer that pushes the role catalogue to auth after a custom role changes.
+func (h *RBACHandler) SetRoleSync(s *rolesync.Syncer) { h.roleSync = s }
 
 // AssignRoleRequest represents a request to assign a role.
 type AssignRoleRequest struct {

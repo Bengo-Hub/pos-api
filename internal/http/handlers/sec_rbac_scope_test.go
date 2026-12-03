@@ -34,7 +34,7 @@ func newRBACFixture(t *testing.T, name string) *rbacFixture {
 	repo := rbac.NewEntRepository(client)
 	f := &rbacFixture{
 		client: client,
-		h:      NewRBACHandler(zap.NewNop(), rbac.NewService(repo, zap.NewNop()), repo, "", ""),
+		h:      NewRBACHandler(zap.NewNop(), rbac.NewService(repo, zap.NewNop()), repo),
 		perms:  map[string]*ent.POSPermission{},
 	}
 	for _, code := range []string{"pos.orders.view", "pos.staff.manage", "pos.config.manage"} {

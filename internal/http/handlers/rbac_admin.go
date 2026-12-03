@@ -201,18 +201,10 @@ func (h *RBACHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create role"})
 		return
 	}
-	// Best-effort: register the new tenant custom role in auth's shared Role registry (scope "pos")
-	// so it's assignable via auth-ui (SSO) too. Idempotent upsert by role_code on the auth side.
-	// Never blocks role creation — pos resolves custom roles locally by role_code regardless.
-	desc := ""
-	if role.Description != nil {
-		desc = *role.Description
-	}
-	if perr := rbac.PushRolesToAuthRegistry(r.Context(), h.authURL, h.authAPIKey, []rbac.RegistryRole{
-		{RoleCode: role.RoleCode, Name: role.Name, Description: desc, Scope: "pos"},
-	}); perr != nil {
-		h.logger.Warn("push custom role to auth registry failed (non-fatal)", zap.Error(perr), zap.String("role_code", role.RoleCode))
-	}
+	// Re-push the role catalogue (it lists every tenant's custom roles) so the new role is assignable
+	// via auth-ui (SSO) too. The push runs in the background with retries and never blocks role
+	// creation; pos resolves custom roles locally by role_code regardless.
+	h.roleSync.Trigger()
 	respondJSON(w, http.StatusCreated, role)
 }
 
@@ -427,6 +419,8 @@ func (h *RBACHandler) UpdateRole(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to update role (system roles are not editable)"})
 		return
 	}
+	// Auth shows the role's name and description, so push the catalogue again.
+	h.roleSync.Trigger()
 	respondJSON(w, http.StatusOK, map[string]string{"message": "role updated"})
 }
 
@@ -474,5 +468,7 @@ func (h *RBACHandler) DeleteRole(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to delete role"})
 		return
 	}
+	// The catalogue pushed to auth no longer declares the role.
+	h.roleSync.Trigger()
 	respondJSON(w, http.StatusOK, map[string]string{"message": "role deleted"})
 }

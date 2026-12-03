@@ -586,6 +586,15 @@ All pos-api protected routes under `/{tenant}/pos/` validate Bearer tokens issue
 
 Auth owns the tenant slug. When auth renames a tenant (same UUID, new slug), I move the local tenant row and every outlet of that tenant still carrying the old slug onto the new one in one transaction, then drop the cached tenant under both slugs. The outlets must move with the tenant because receipts pass the outlet slug to treasury for eTIMS and account balances. The tenant syncer does the same when it meets the new slug on its update path. A slug already held by another local tenant is refused and logged once, not retried. Terminals paired before a rename carry the old slug in their token and need to pair again.
 
+### 4.4 Role sync to the SSO (2026-12-03)
+
+pos-api pushes its role catalogue to `POST {AUTH_SERVICE_URL}/api/v1/s2s/roles/sync` with `X-API-Key: INTERNAL_SERVICE_KEY` through `internal/rolesync`, the same package the other Go services use:
+
+- **When:** in the background at every start, and again after a tenant creates, renames or deletes a custom role (`RBACHandler.SetRoleSync`, `Trigger`). Before this, `cmd/seed` pushed the system roles once and `CreateRole` pushed each new custom role once, with no retry.
+- **What** (`rbac.SSOCatalogue`, read from the database each time): every global system role with its permission codes, plus every tenant's custom role (auth role codes are global, so each code is listed once and without permissions). `admin` and `manager` are left out because auth owns them under scope `platform`. Every role has scope `pos`, and the push is one complete catalogue (`complete: true`).
+- **Retries:** 6 attempts, 15 s per call, exponential backoff with jitter from 2 s capped at 2 minutes. A 408, 429, 5xx or network error is retried and any other 4xx is not. After the last attempt it logs an error and waits for the next start or role change; startup never waits. A failed database read is logged and also waits.
+- Auth records the permissions with the push and does not link them to its roles, so tokens are unchanged.
+
 ---
 
 ## 5. Webhook Delivery System (Sprint 12)

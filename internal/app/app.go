@@ -64,6 +64,7 @@ import (
 	"github.com/bengobox/pos-service/internal/platform/scheduler"
 	"github.com/bengobox/pos-service/internal/platform/subscriptions"
 	webhookspkg "github.com/bengobox/pos-service/internal/platform/webhooks"
+	"github.com/bengobox/pos-service/internal/rolesync"
 	"github.com/bengobox/pos-service/internal/shared/logger"
 )
 
@@ -94,6 +95,9 @@ type App struct {
 	damageReportReminderScheduler  *scheduler.DamageReportReminderScheduler
 	// customerReconciler links loyalty accounts and client records saved while the CRM was down.
 	customerReconciler *customers.Reconciler
+	// roleSync pushes the pos role catalogue to auth-api (internal/rolesync): once at start, again
+	// on a custom role change.
+	roleSync *rolesync.Syncer
 }
 
 // newReadOnlyEntClient opens a separate Ent client against cfg.ReadOnlyURL (a read replica, via
@@ -614,7 +618,10 @@ func New(ctx context.Context) (*App, error) {
 	rbacRepo := rbacmodule.NewEntRepository(entClient)
 	rbacSvc := rbacmodule.NewService(rbacRepo, log)
 	rbacSvc.SetPlatformTenantID(cfg.Auth.PlatformTenantID)
-	rbacHandler := handlers.NewRBACHandler(log, rbacSvc, rbacRepo, cfg.Auth.ServiceURL, cfg.Auth.APIKey)
+	rbacHandler := handlers.NewRBACHandler(log, rbacSvc, rbacRepo)
+	// The role catalogue goes to auth-api at start (Run) and again after a custom role changes.
+	roleSync := newRoleSync(cfg.Auth.ServiceURL, cfg.Auth.APIKey, entClient, log)
+	rbacHandler.SetRoleSync(roleSync)
 	// Credit sale (sell on account) is gated in-handler on pos.orders.manage (same as approving sale
 	// returns) because the tender is in the request body, not the route.
 	paymentHandler.SetRBAC(rbacSvc)
@@ -936,10 +943,14 @@ func New(ctx context.Context) (*App, error) {
 		roomNightlyBillingScheduler:    roomNightlyBilling,
 		damageReportReminderScheduler:  damageReportReminder,
 		customerReconciler:             customerReconciler,
+		roleSync:                       roleSync,
 	}, nil
 }
 
 func (a *App) Run(ctx context.Context) error {
+	// Push the pos role catalogue to auth-api in the background (bounded retries, never blocks).
+	a.roleSync.Start(ctx)
+
 	// Start outbox background publisher for POS events
 	if a.outboxPublisher != nil {
 		go func() {
