@@ -672,6 +672,7 @@ func New(
 					// Payments
 					if payments != nil {
 						pos.Get("/gateways", payments.GetGateways)
+						pos.Get("/payment-options", payments.GetPaymentOptions)
 						pos.Get("/settlement-methods", payments.GetSettlementMethods)
 						// Currency: proxied from treasury's centralized conversion service —
 						// backs the outlet-currency picker + currency-change confirmation modal.

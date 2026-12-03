@@ -64,3 +64,29 @@ func TestGetPublicGatewaysMpesaIsDaraja(t *testing.T) {
 		})
 	}
 }
+
+// The till asks treasury for the pos ladder in the outlet's currency, and missing lists come back
+// empty rather than null so the UI never has to guard them.
+func TestGetPaymentOptionsAsksForPosLadder(t *testing.T) {
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"context":"pos","primary":["payhero"],"ladder":["payhero_offline","mpesa_manual"],"payhero_methods":["mpesa"],"version":"abc","source":"default"}`))
+	}))
+	defer srv.Close()
+
+	opts, err := NewClient(srv.URL, "key", 5*time.Second).GetPaymentOptions(context.Background(), "shop", "pos", "kes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPath != "/api/v1/pay/shop/payment-options" || gotQuery != "context=pos&currency=KES" {
+		t.Fatalf("request = %s?%s", gotPath, gotQuery)
+	}
+	if !slices.Equal(opts.Primary, []string{"payhero"}) || !slices.Equal(opts.Ladder, []string{"payhero_offline", "mpesa_manual"}) {
+		t.Fatalf("options = %+v", opts)
+	}
+	if opts.Standalone == nil || len(opts.Standalone) != 0 {
+		t.Fatalf("standalone = %#v, want an empty list", opts.Standalone)
+	}
+}

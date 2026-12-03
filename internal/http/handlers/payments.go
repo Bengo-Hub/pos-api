@@ -644,6 +644,41 @@ func (h *PaymentHandler) GetGateways(w http.ResponseWriter, r *http.Request) {
 // is unreachable. Bounded by tenants x outlet currencies, so it never needs eviction.
 var lastGoodGateways sync.Map
 
+// GetPaymentOptions handles GET /{tenantID}/pos/payment-options: treasury's resolved payment
+// ladder for the till (online gateways first, then the fallback steps such as the offline paybill
+// and the typed M-Pesa code). When treasury cannot answer, the last answer this pod saw for the
+// tenant stands; with none, the reply carries source "unknown" and empty lists so the till keeps
+// its own default order and is never blocked.
+func (h *PaymentHandler) GetPaymentOptions(w http.ResponseWriter, r *http.Request) {
+	tenantSlug := resolveTenantSlugForRequest(r, h.client)
+	unknown := &treasury.PaymentOptionsResponse{
+		Context: "pos", Primary: []string{}, Ladder: []string{}, Standalone: []string{}, Source: "unknown",
+	}
+	if tenantSlug == "" || h.treasuryClient == nil {
+		jsonOK(w, unknown)
+		return
+	}
+	currency := r.URL.Query().Get("currency")
+	cacheKey := tenantSlug + "|" + strings.ToUpper(currency)
+	opts, err := h.treasuryClient.GetPaymentOptions(r.Context(), tenantSlug, "pos", currency)
+	if err != nil {
+		if last, ok := lastGoodPaymentOptions.Load(cacheKey); ok {
+			h.log.Warn("get payment options failed; serving the last answer", zap.String("tenant", tenantSlug), zap.Error(err))
+			jsonOK(w, last.(*treasury.PaymentOptionsResponse))
+			return
+		}
+		h.log.Warn("get payment options failed; till keeps its default order", zap.String("tenant", tenantSlug), zap.Error(err))
+		jsonOK(w, unknown)
+		return
+	}
+	lastGoodPaymentOptions.Store(cacheKey, opts)
+	jsonOK(w, opts)
+}
+
+// lastGoodPaymentOptions holds the last treasury ladder per tenant and currency, served while
+// treasury is unreachable. Bounded like lastGoodGateways.
+var lastGoodPaymentOptions sync.Map
+
 // GetSettlementMethods handles GET /{tenantID}/pos/settlement-methods: the online methods a settlement
 // form may offer, from gateways this tenant itself switched on. Unlike /pos/gateways this has no
 // platform fallback. With no answer from treasury the form offers offline methods only.

@@ -980,6 +980,48 @@ func (c *Client) GetPublicGateways(ctx context.Context, tenantSlug, currency str
 	return out, nil
 }
 
+// PaymentOptionsResponse is treasury's resolved payment ladder for one context
+// (GET /api/v1/pay/{tenant}/payment-options). Primary holds the live online gateways in order
+// (paystack, payhero, mpesa for Daraja). Ladder holds the fallback steps offered when an online
+// attempt fails or is slow (payhero_offline, mpesa_manual); it is empty when Primary is empty.
+// Standalone holds the steps the till may show on their own, which is mpesa_manual when no online
+// gateway is live or when the tenant asked for it.
+type PaymentOptionsResponse struct {
+	Context        string   `json:"context"`
+	Primary        []string `json:"primary"`
+	Ladder         []string `json:"ladder"`
+	Standalone     []string `json:"standalone"`
+	PayHeroMethods []string `json:"payhero_methods"`
+	Version        string   `json:"version"`
+	Source         string   `json:"source"`
+}
+
+// GetPaymentOptions fetches the tenant's resolved payment ladder for a context (pos, invoice,
+// ordering, subscription) from treasury's public endpoint. currency is the outlet's, as for
+// GetPublicGateways.
+func (c *Client) GetPaymentOptions(ctx context.Context, tenantSlug, paymentContext, currency string) (*PaymentOptionsResponse, error) {
+	q := url.Values{}
+	q.Set("context", paymentContext)
+	if cur := strings.ToUpper(strings.TrimSpace(currency)); len(cur) == 3 {
+		q.Set("currency", cur)
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/pay/%s/payment-options?%s", c.baseURL, tenantSlug, q.Encode())
+	out, err := doRequest[PaymentOptionsResponse](ctx, c.httpClient, http.MethodGet, endpoint, c.apiKey, nil)
+	if err != nil {
+		return nil, err
+	}
+	if out.Primary == nil {
+		out.Primary = []string{}
+	}
+	if out.Ladder == nil {
+		out.Ladder = []string{}
+	}
+	if out.Standalone == nil {
+		out.Standalone = []string{}
+	}
+	return out, nil
+}
+
 // CurrencyInfo mirrors treasury's SupportedCurrencies() entry shape.
 type CurrencyInfo struct {
 	Code          string `json:"code"`
