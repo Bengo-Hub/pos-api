@@ -81,6 +81,20 @@ func (_c *RepairJobCreate) SetNillableCustomerName(v *string) *RepairJobCreate {
 	return _c
 }
 
+// SetCrmContactID sets the "crm_contact_id" field.
+func (_c *RepairJobCreate) SetCrmContactID(v uuid.UUID) *RepairJobCreate {
+	_c.mutation.SetCrmContactID(v)
+	return _c
+}
+
+// SetNillableCrmContactID sets the "crm_contact_id" field if the given value is not nil.
+func (_c *RepairJobCreate) SetNillableCrmContactID(v *uuid.UUID) *RepairJobCreate {
+	if v != nil {
+		_c.SetCrmContactID(*v)
+	}
+	return _c
+}
+
 // SetDeviceDescription sets the "device_description" field.
 func (_c *RepairJobCreate) SetDeviceDescription(v string) *RepairJobCreate {
 	_c.mutation.SetDeviceDescription(v)
@@ -396,6 +410,10 @@ func (_c *RepairJobCreate) createSpec() (*RepairJob, *sqlgraph.CreateSpec) {
 		_spec.SetField(repairjob.FieldCustomerName, field.TypeString, value)
 		_node.CustomerName = value
 	}
+	if value, ok := _c.mutation.CrmContactID(); ok {
+		_spec.SetField(repairjob.FieldCrmContactID, field.TypeUUID, value)
+		_node.CrmContactID = &value
+	}
 	if value, ok := _c.mutation.DeviceDescription(); ok {
 		_spec.SetField(repairjob.FieldDeviceDescription, field.TypeString, value)
 		_node.DeviceDescription = value
@@ -595,6 +613,24 @@ func (u *RepairJobUpsert) UpdateCustomerName() *RepairJobUpsert {
 // ClearCustomerName clears the value of the "customer_name" field.
 func (u *RepairJobUpsert) ClearCustomerName() *RepairJobUpsert {
 	u.SetNull(repairjob.FieldCustomerName)
+	return u
+}
+
+// SetCrmContactID sets the "crm_contact_id" field.
+func (u *RepairJobUpsert) SetCrmContactID(v uuid.UUID) *RepairJobUpsert {
+	u.Set(repairjob.FieldCrmContactID, v)
+	return u
+}
+
+// UpdateCrmContactID sets the "crm_contact_id" field to the value that was provided on create.
+func (u *RepairJobUpsert) UpdateCrmContactID() *RepairJobUpsert {
+	u.SetExcluded(repairjob.FieldCrmContactID)
+	return u
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (u *RepairJobUpsert) ClearCrmContactID() *RepairJobUpsert {
+	u.SetNull(repairjob.FieldCrmContactID)
 	return u
 }
 
@@ -893,6 +929,27 @@ func (u *RepairJobUpsertOne) UpdateCustomerName() *RepairJobUpsertOne {
 func (u *RepairJobUpsertOne) ClearCustomerName() *RepairJobUpsertOne {
 	return u.Update(func(s *RepairJobUpsert) {
 		s.ClearCustomerName()
+	})
+}
+
+// SetCrmContactID sets the "crm_contact_id" field.
+func (u *RepairJobUpsertOne) SetCrmContactID(v uuid.UUID) *RepairJobUpsertOne {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.SetCrmContactID(v)
+	})
+}
+
+// UpdateCrmContactID sets the "crm_contact_id" field to the value that was provided on create.
+func (u *RepairJobUpsertOne) UpdateCrmContactID() *RepairJobUpsertOne {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.UpdateCrmContactID()
+	})
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (u *RepairJobUpsertOne) ClearCrmContactID() *RepairJobUpsertOne {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.ClearCrmContactID()
 	})
 }
 
@@ -1384,6 +1441,27 @@ func (u *RepairJobUpsertBulk) UpdateCustomerName() *RepairJobUpsertBulk {
 func (u *RepairJobUpsertBulk) ClearCustomerName() *RepairJobUpsertBulk {
 	return u.Update(func(s *RepairJobUpsert) {
 		s.ClearCustomerName()
+	})
+}
+
+// SetCrmContactID sets the "crm_contact_id" field.
+func (u *RepairJobUpsertBulk) SetCrmContactID(v uuid.UUID) *RepairJobUpsertBulk {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.SetCrmContactID(v)
+	})
+}
+
+// UpdateCrmContactID sets the "crm_contact_id" field to the value that was provided on create.
+func (u *RepairJobUpsertBulk) UpdateCrmContactID() *RepairJobUpsertBulk {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.UpdateCrmContactID()
+	})
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (u *RepairJobUpsertBulk) ClearCrmContactID() *RepairJobUpsertBulk {
+	return u.Update(func(s *RepairJobUpsert) {
+		s.ClearCrmContactID()
 	})
 }
 

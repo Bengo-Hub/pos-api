@@ -120,6 +120,26 @@ func (_u *RepairJobUpdate) ClearCustomerName() *RepairJobUpdate {
 	return _u
 }
 
+// SetCrmContactID sets the "crm_contact_id" field.
+func (_u *RepairJobUpdate) SetCrmContactID(v uuid.UUID) *RepairJobUpdate {
+	_u.mutation.SetCrmContactID(v)
+	return _u
+}
+
+// SetNillableCrmContactID sets the "crm_contact_id" field if the given value is not nil.
+func (_u *RepairJobUpdate) SetNillableCrmContactID(v *uuid.UUID) *RepairJobUpdate {
+	if v != nil {
+		_u.SetCrmContactID(*v)
+	}
+	return _u
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (_u *RepairJobUpdate) ClearCrmContactID() *RepairJobUpdate {
+	_u.mutation.ClearCrmContactID()
+	return _u
+}
+
 // SetDeviceDescription sets the "device_description" field.
 func (_u *RepairJobUpdate) SetDeviceDescription(v string) *RepairJobUpdate {
 	_u.mutation.SetDeviceDescription(v)
@@ -452,6 +472,12 @@ func (_u *RepairJobUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.CustomerNameCleared() {
 		_spec.ClearField(repairjob.FieldCustomerName, field.TypeString)
 	}
+	if value, ok := _u.mutation.CrmContactID(); ok {
+		_spec.SetField(repairjob.FieldCrmContactID, field.TypeUUID, value)
+	}
+	if _u.mutation.CrmContactIDCleared() {
+		_spec.ClearField(repairjob.FieldCrmContactID, field.TypeUUID)
+	}
 	if value, ok := _u.mutation.DeviceDescription(); ok {
 		_spec.SetField(repairjob.FieldDeviceDescription, field.TypeString, value)
 	}
@@ -698,6 +724,26 @@ func (_u *RepairJobUpdateOne) SetNillableCustomerName(v *string) *RepairJobUpdat
 // ClearCustomerName clears the value of the "customer_name" field.
 func (_u *RepairJobUpdateOne) ClearCustomerName() *RepairJobUpdateOne {
 	_u.mutation.ClearCustomerName()
+	return _u
+}
+
+// SetCrmContactID sets the "crm_contact_id" field.
+func (_u *RepairJobUpdateOne) SetCrmContactID(v uuid.UUID) *RepairJobUpdateOne {
+	_u.mutation.SetCrmContactID(v)
+	return _u
+}
+
+// SetNillableCrmContactID sets the "crm_contact_id" field if the given value is not nil.
+func (_u *RepairJobUpdateOne) SetNillableCrmContactID(v *uuid.UUID) *RepairJobUpdateOne {
+	if v != nil {
+		_u.SetCrmContactID(*v)
+	}
+	return _u
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (_u *RepairJobUpdateOne) ClearCrmContactID() *RepairJobUpdateOne {
+	_u.mutation.ClearCrmContactID()
 	return _u
 }
 
@@ -1062,6 +1108,12 @@ func (_u *RepairJobUpdateOne) sqlSave(ctx context.Context) (_node *RepairJob, er
 	}
 	if _u.mutation.CustomerNameCleared() {
 		_spec.ClearField(repairjob.FieldCustomerName, field.TypeString)
+	}
+	if value, ok := _u.mutation.CrmContactID(); ok {
+		_spec.SetField(repairjob.FieldCrmContactID, field.TypeUUID, value)
+	}
+	if _u.mutation.CrmContactIDCleared() {
+		_spec.ClearField(repairjob.FieldCrmContactID, field.TypeUUID)
 	}
 	if value, ok := _u.mutation.DeviceDescription(); ok {
 		_spec.SetField(repairjob.FieldDeviceDescription, field.TypeString, value)

@@ -31,6 +31,12 @@ func NewRepairHandler(log *zap.Logger, db *ent.Client) *RepairHandler {
 	}
 }
 
+// WithCustomers links intake customers to the MarketFlow CRM contact (data ownership).
+func (h *RepairHandler) WithCustomers(l repairsmod.CustomerLinker) *RepairHandler {
+	h.svc.WithCustomers(l)
+	return h
+}
+
 // WithSequence wires the document-sequence service into the underlying repairs service so
 // job-card numbers are minted through the tenant's repair_job sequence (numeric by default).
 func (h *RepairHandler) WithSequence(seq *documents.SequenceService) *RepairHandler {

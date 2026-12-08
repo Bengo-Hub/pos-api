@@ -2668,6 +2668,7 @@ var (
 		{Name: "job_number", Type: field.TypeString},
 		{Name: "customer_phone", Type: field.TypeString, Nullable: true},
 		{Name: "customer_name", Type: field.TypeString, Nullable: true},
+		{Name: "crm_contact_id", Type: field.TypeUUID, Nullable: true},
 		{Name: "device_description", Type: field.TypeString, Nullable: true},
 		{Name: "reported_issue", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"intake", "diagnosed", "awaiting_parts", "in_progress", "ready", "completed", "cancelled"}, Default: "intake"},
@@ -2688,12 +2689,17 @@ var (
 			{
 				Name:    "repairjob_tenant_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{RepairJobsColumns[1], RepairJobsColumns[8]},
+				Columns: []*schema.Column{RepairJobsColumns[1], RepairJobsColumns[9]},
 			},
 			{
 				Name:    "repairjob_tenant_id_job_number",
 				Unique:  true,
 				Columns: []*schema.Column{RepairJobsColumns[1], RepairJobsColumns[3]},
+			},
+			{
+				Name:    "repairjob_crm_contact_id",
+				Unique:  false,
+				Columns: []*schema.Column{RepairJobsColumns[6]},
 			},
 		},
 	}

@@ -2211,11 +2211,11 @@ func init() {
 	// repairjob.JobNumberValidator is a validator for the "job_number" field. It is called by the builders before save.
 	repairjob.JobNumberValidator = repairjobDescJobNumber.Validators[0].(func(string) error)
 	// repairjobDescCreatedAt is the schema descriptor for created_at field.
-	repairjobDescCreatedAt := repairjobFields[14].Descriptor()
+	repairjobDescCreatedAt := repairjobFields[15].Descriptor()
 	// repairjob.DefaultCreatedAt holds the default value on creation for the created_at field.
 	repairjob.DefaultCreatedAt = repairjobDescCreatedAt.Default.(func() time.Time)
 	// repairjobDescUpdatedAt is the schema descriptor for updated_at field.
-	repairjobDescUpdatedAt := repairjobFields[15].Descriptor()
+	repairjobDescUpdatedAt := repairjobFields[16].Descriptor()
 	// repairjob.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	repairjob.DefaultUpdatedAt = repairjobDescUpdatedAt.Default.(func() time.Time)
 	// repairjob.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

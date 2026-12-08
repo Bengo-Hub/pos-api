@@ -25,8 +25,9 @@ func (RepairJob) Fields() []ent.Field {
 		field.UUID("tenant_id", uuid.UUID{}),
 		field.UUID("outlet_id", uuid.UUID{}).Optional().Nillable(),
 		field.String("job_number").NotEmpty().Comment("Auto-generated human-readable job-card number"),
-		field.String("customer_phone").Optional(),
-		field.String("customer_name").Optional(),
+		field.String("customer_phone").Optional().Comment("snapshot at intake; the customer is the CRM contact"),
+		field.String("customer_name").Optional().Comment("snapshot at intake; the customer is the CRM contact"),
+		field.UUID("crm_contact_id", uuid.UUID{}).Optional().Nillable().Comment("MarketFlow CRM contact reference — never duplicate contact data here"),
 		field.String("device_description").Optional().Comment("e.g. 'iPhone 13 Pro, Space Gray, IMEI ...'"),
 		field.Text("reported_issue").Optional().Comment("Customer-reported fault"),
 		field.Enum("status").
@@ -55,5 +56,6 @@ func (RepairJob) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("tenant_id", "status"),
 		index.Fields("tenant_id", "job_number").Unique(),
+		index.Fields("crm_contact_id"),
 	}
 }

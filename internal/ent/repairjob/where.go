@@ -82,6 +82,11 @@ func CustomerName(v string) predicate.RepairJob {
 	return predicate.RepairJob(sql.FieldEQ(FieldCustomerName, v))
 }
 
+// CrmContactID applies equality check predicate on the "crm_contact_id" field. It's identical to CrmContactIDEQ.
+func CrmContactID(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldEQ(FieldCrmContactID, v))
+}
+
 // DeviceDescription applies equality check predicate on the "device_description" field. It's identical to DeviceDescriptionEQ.
 func DeviceDescription(v string) predicate.RepairJob {
 	return predicate.RepairJob(sql.FieldEQ(FieldDeviceDescription, v))
@@ -430,6 +435,56 @@ func CustomerNameEqualFold(v string) predicate.RepairJob {
 // CustomerNameContainsFold applies the ContainsFold predicate on the "customer_name" field.
 func CustomerNameContainsFold(v string) predicate.RepairJob {
 	return predicate.RepairJob(sql.FieldContainsFold(FieldCustomerName, v))
+}
+
+// CrmContactIDEQ applies the EQ predicate on the "crm_contact_id" field.
+func CrmContactIDEQ(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldEQ(FieldCrmContactID, v))
+}
+
+// CrmContactIDNEQ applies the NEQ predicate on the "crm_contact_id" field.
+func CrmContactIDNEQ(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldNEQ(FieldCrmContactID, v))
+}
+
+// CrmContactIDIn applies the In predicate on the "crm_contact_id" field.
+func CrmContactIDIn(vs ...uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldIn(FieldCrmContactID, vs...))
+}
+
+// CrmContactIDNotIn applies the NotIn predicate on the "crm_contact_id" field.
+func CrmContactIDNotIn(vs ...uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldNotIn(FieldCrmContactID, vs...))
+}
+
+// CrmContactIDGT applies the GT predicate on the "crm_contact_id" field.
+func CrmContactIDGT(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldGT(FieldCrmContactID, v))
+}
+
+// CrmContactIDGTE applies the GTE predicate on the "crm_contact_id" field.
+func CrmContactIDGTE(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldGTE(FieldCrmContactID, v))
+}
+
+// CrmContactIDLT applies the LT predicate on the "crm_contact_id" field.
+func CrmContactIDLT(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldLT(FieldCrmContactID, v))
+}
+
+// CrmContactIDLTE applies the LTE predicate on the "crm_contact_id" field.
+func CrmContactIDLTE(v uuid.UUID) predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldLTE(FieldCrmContactID, v))
+}
+
+// CrmContactIDIsNil applies the IsNil predicate on the "crm_contact_id" field.
+func CrmContactIDIsNil() predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldIsNull(FieldCrmContactID))
+}
+
+// CrmContactIDNotNil applies the NotNil predicate on the "crm_contact_id" field.
+func CrmContactIDNotNil() predicate.RepairJob {
+	return predicate.RepairJob(sql.FieldNotNull(FieldCrmContactID))
 }
 
 // DeviceDescriptionEQ applies the EQ predicate on the "device_description" field.

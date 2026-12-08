@@ -83747,6 +83747,7 @@ type RepairJobMutation struct {
 	job_number         *string
 	customer_phone     *string
 	customer_name      *string
+	crm_contact_id     *uuid.UUID
 	device_description *string
 	reported_issue     *string
 	status             *repairjob.Status
@@ -84092,6 +84093,55 @@ func (m *RepairJobMutation) CustomerNameCleared() bool {
 func (m *RepairJobMutation) ResetCustomerName() {
 	m.customer_name = nil
 	delete(m.clearedFields, repairjob.FieldCustomerName)
+}
+
+// SetCrmContactID sets the "crm_contact_id" field.
+func (m *RepairJobMutation) SetCrmContactID(u uuid.UUID) {
+	m.crm_contact_id = &u
+}
+
+// CrmContactID returns the value of the "crm_contact_id" field in the mutation.
+func (m *RepairJobMutation) CrmContactID() (r uuid.UUID, exists bool) {
+	v := m.crm_contact_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCrmContactID returns the old "crm_contact_id" field's value of the RepairJob entity.
+// If the RepairJob object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RepairJobMutation) OldCrmContactID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCrmContactID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCrmContactID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCrmContactID: %w", err)
+	}
+	return oldValue.CrmContactID, nil
+}
+
+// ClearCrmContactID clears the value of the "crm_contact_id" field.
+func (m *RepairJobMutation) ClearCrmContactID() {
+	m.crm_contact_id = nil
+	m.clearedFields[repairjob.FieldCrmContactID] = struct{}{}
+}
+
+// CrmContactIDCleared returns if the "crm_contact_id" field was cleared in this mutation.
+func (m *RepairJobMutation) CrmContactIDCleared() bool {
+	_, ok := m.clearedFields[repairjob.FieldCrmContactID]
+	return ok
+}
+
+// ResetCrmContactID resets all changes to the "crm_contact_id" field.
+func (m *RepairJobMutation) ResetCrmContactID() {
+	m.crm_contact_id = nil
+	delete(m.clearedFields, repairjob.FieldCrmContactID)
 }
 
 // SetDeviceDescription sets the "device_description" field.
@@ -84715,7 +84765,7 @@ func (m *RepairJobMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RepairJobMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.tenant_id != nil {
 		fields = append(fields, repairjob.FieldTenantID)
 	}
@@ -84730,6 +84780,9 @@ func (m *RepairJobMutation) Fields() []string {
 	}
 	if m.customer_name != nil {
 		fields = append(fields, repairjob.FieldCustomerName)
+	}
+	if m.crm_contact_id != nil {
+		fields = append(fields, repairjob.FieldCrmContactID)
 	}
 	if m.device_description != nil {
 		fields = append(fields, repairjob.FieldDeviceDescription)
@@ -84779,6 +84832,8 @@ func (m *RepairJobMutation) Field(name string) (ent.Value, bool) {
 		return m.CustomerPhone()
 	case repairjob.FieldCustomerName:
 		return m.CustomerName()
+	case repairjob.FieldCrmContactID:
+		return m.CrmContactID()
 	case repairjob.FieldDeviceDescription:
 		return m.DeviceDescription()
 	case repairjob.FieldReportedIssue:
@@ -84818,6 +84873,8 @@ func (m *RepairJobMutation) OldField(ctx context.Context, name string) (ent.Valu
 		return m.OldCustomerPhone(ctx)
 	case repairjob.FieldCustomerName:
 		return m.OldCustomerName(ctx)
+	case repairjob.FieldCrmContactID:
+		return m.OldCrmContactID(ctx)
 	case repairjob.FieldDeviceDescription:
 		return m.OldDeviceDescription(ctx)
 	case repairjob.FieldReportedIssue:
@@ -84881,6 +84938,13 @@ func (m *RepairJobMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCustomerName(v)
+		return nil
+	case repairjob.FieldCrmContactID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCrmContactID(v)
 		return nil
 	case repairjob.FieldDeviceDescription:
 		v, ok := value.(string)
@@ -85018,6 +85082,9 @@ func (m *RepairJobMutation) ClearedFields() []string {
 	if m.FieldCleared(repairjob.FieldCustomerName) {
 		fields = append(fields, repairjob.FieldCustomerName)
 	}
+	if m.FieldCleared(repairjob.FieldCrmContactID) {
+		fields = append(fields, repairjob.FieldCrmContactID)
+	}
 	if m.FieldCleared(repairjob.FieldDeviceDescription) {
 		fields = append(fields, repairjob.FieldDeviceDescription)
 	}
@@ -85059,6 +85126,9 @@ func (m *RepairJobMutation) ClearField(name string) error {
 	case repairjob.FieldCustomerName:
 		m.ClearCustomerName()
 		return nil
+	case repairjob.FieldCrmContactID:
+		m.ClearCrmContactID()
+		return nil
 	case repairjob.FieldDeviceDescription:
 		m.ClearDeviceDescription()
 		return nil
@@ -85099,6 +85169,9 @@ func (m *RepairJobMutation) ResetField(name string) error {
 		return nil
 	case repairjob.FieldCustomerName:
 		m.ResetCustomerName()
+		return nil
+	case repairjob.FieldCrmContactID:
+		m.ResetCrmContactID()
 		return nil
 	case repairjob.FieldDeviceDescription:
 		m.ResetDeviceDescription()

@@ -26,6 +26,8 @@ const (
 	FieldCustomerPhone = "customer_phone"
 	// FieldCustomerName holds the string denoting the customer_name field in the database.
 	FieldCustomerName = "customer_name"
+	// FieldCrmContactID holds the string denoting the crm_contact_id field in the database.
+	FieldCrmContactID = "crm_contact_id"
 	// FieldDeviceDescription holds the string denoting the device_description field in the database.
 	FieldDeviceDescription = "device_description"
 	// FieldReportedIssue holds the string denoting the reported_issue field in the database.
@@ -76,6 +78,7 @@ var Columns = []string{
 	FieldJobNumber,
 	FieldCustomerPhone,
 	FieldCustomerName,
+	FieldCrmContactID,
 	FieldDeviceDescription,
 	FieldReportedIssue,
 	FieldStatus,
@@ -173,6 +176,11 @@ func ByCustomerPhone(opts ...sql.OrderTermOption) OrderOption {
 // ByCustomerName orders the results by the customer_name field.
 func ByCustomerName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCustomerName, opts...).ToFunc()
+}
+
+// ByCrmContactID orders the results by the crm_contact_id field.
+func ByCrmContactID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCrmContactID, opts...).ToFunc()
 }
 
 // ByDeviceDescription orders the results by the device_description field.

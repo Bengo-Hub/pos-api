@@ -32,6 +32,8 @@ type Service struct {
 	// seq, when wired, mints job-card numbers through the tenant-configurable document sequence
 	// (numeric by default), falling back to the legacy JOB-<epoch-ms> format.
 	seq *documents.SequenceService
+	// customers links the intake customer to the CRM contact; nil leaves jobs unlinked.
+	customers CustomerLinker
 }
 
 // NewService creates a new repairs service.
@@ -89,11 +91,13 @@ func (s *Service) generateJobNumber(ctx context.Context, tenantID uuid.UUID) str
 
 // Create opens a new repair job (intake) and records an intake event.
 func (s *Service) Create(ctx context.Context, tenantID uuid.UUID, in CreateInput) (*ent.RepairJob, error) {
+	ident := s.linkCustomer(ctx, tenantID, in.CustomerPhone, in.CustomerName)
 	creator := s.client.RepairJob.Create().
 		SetTenantID(tenantID).
 		SetJobNumber(s.generateJobNumber(ctx, tenantID)).
-		SetCustomerPhone(in.CustomerPhone).
-		SetCustomerName(in.CustomerName).
+		SetCustomerPhone(ident.Phone).
+		SetCustomerName(in.CustomerName). // the label staff typed for this tenant
+		SetNillableCrmContactID(ident.CrmContactID).
 		SetDeviceDescription(in.DeviceDescription).
 		SetReportedIssue(in.ReportedIssue).
 		SetEstimatedCost(in.EstimatedCost).

@@ -25,10 +25,12 @@ type RepairJob struct {
 	OutletID *uuid.UUID `json:"outlet_id,omitempty"`
 	// Auto-generated human-readable job-card number
 	JobNumber string `json:"job_number,omitempty"`
-	// CustomerPhone holds the value of the "customer_phone" field.
+	// snapshot at intake; the customer is the CRM contact
 	CustomerPhone string `json:"customer_phone,omitempty"`
-	// CustomerName holds the value of the "customer_name" field.
+	// snapshot at intake; the customer is the CRM contact
 	CustomerName string `json:"customer_name,omitempty"`
+	// MarketFlow CRM contact reference — never duplicate contact data here
+	CrmContactID *uuid.UUID `json:"crm_contact_id,omitempty"`
 	// e.g. 'iPhone 13 Pro, Space Gray, IMEI ...'
 	DeviceDescription string `json:"device_description,omitempty"`
 	// Customer-reported fault
@@ -91,7 +93,7 @@ func (*RepairJob) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case repairjob.FieldQuotedCost:
 			values[i] = &sql.NullScanner{S: new(decimal.Decimal)}
-		case repairjob.FieldOutletID, repairjob.FieldAssignedStaffID, repairjob.FieldPosOrderID:
+		case repairjob.FieldOutletID, repairjob.FieldCrmContactID, repairjob.FieldAssignedStaffID, repairjob.FieldPosOrderID:
 			values[i] = &sql.NullScanner{S: new(uuid.UUID)}
 		case repairjob.FieldEstimatedCost:
 			values[i] = new(decimal.Decimal)
@@ -152,6 +154,13 @@ func (_m *RepairJob) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field customer_name", values[i])
 			} else if value.Valid {
 				_m.CustomerName = value.String
+			}
+		case repairjob.FieldCrmContactID:
+			if value, ok := values[i].(*sql.NullScanner); !ok {
+				return fmt.Errorf("unexpected type %T for field crm_contact_id", values[i])
+			} else if value.Valid {
+				_m.CrmContactID = new(uuid.UUID)
+				*_m.CrmContactID = *value.S.(*uuid.UUID)
 			}
 		case repairjob.FieldDeviceDescription:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -278,6 +287,11 @@ func (_m *RepairJob) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("customer_name=")
 	builder.WriteString(_m.CustomerName)
+	builder.WriteString(", ")
+	if v := _m.CrmContactID; v != nil {
+		builder.WriteString("crm_contact_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("device_description=")
 	builder.WriteString(_m.DeviceDescription)

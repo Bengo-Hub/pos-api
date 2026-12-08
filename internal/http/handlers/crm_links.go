@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/customerbalancecache"
 	"github.com/bengobox/pos-service/internal/ent/eventbooking"
 	"github.com/bengobox/pos-service/internal/ent/loyaltyaccount"
+	"github.com/bengobox/pos-service/internal/ent/repairjob"
 	"github.com/bengobox/pos-service/internal/ent/roombooking"
 	"github.com/bengobox/pos-service/internal/ent/roomguest"
 	"github.com/bengobox/pos-service/internal/ent/tenant"
@@ -45,6 +46,9 @@ func CRMContactReferenced(ctx context.Context, db *ent.Client, contactID uuid.UU
 		},
 		func() (bool, error) {
 			return db.EventBooking.Query().Where(eventbooking.CrmContactID(contactID)).Exist(ctx)
+		},
+		func() (bool, error) {
+			return db.RepairJob.Query().Where(repairjob.CrmContactID(contactID)).Exist(ctx)
 		},
 	}
 	for _, check := range checks {

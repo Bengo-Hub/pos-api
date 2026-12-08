@@ -885,6 +885,7 @@ func New(ctx context.Context) (*App, error) {
 	// Repair / job-card module (device repair lifecycle: intake -> ... -> settled via POS)
 	repairHandler := handlers.NewRepairHandler(log, entClient)
 	repairHandler.WithSequence(docSeqSvc) // repair_job numbers via the document sequence
+	repairHandler.WithCustomers(customerResolver) // intake customers link to the CRM contact
 
 	// Settings → Documents: per-tenant document-numbering config API (numeric by default).
 	docSequenceHandler := handlers.NewDocumentSequenceHandler(log, docSeqSvc)
