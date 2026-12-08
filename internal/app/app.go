@@ -342,6 +342,7 @@ func New(ctx context.Context) (*App, error) {
 	paymentSvc.SetTreasuryClient(treasuryClient)
 	paymentSvc.SetInventoryClient(inventoryClient)
 	paymentSvc.SetCustomerResolver(customerResolver)
+	paymentSvc.SetReceiptLink(orderSvc.ReceiptLink)
 	if pub := orderSvc.GetPublisher(); pub != nil {
 		paymentSvc.SetPublisher(pub)
 	}

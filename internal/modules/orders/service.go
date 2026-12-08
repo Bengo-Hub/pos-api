@@ -1362,6 +1362,10 @@ func (s *Service) receiptDownloadLink(order *ent.POSOrder) string {
 	return fmt.Sprintf("%s/api/v1/r/%s", base, code)
 }
 
+// ReceiptLink is receiptDownloadLink for other modules: the automatic receipt after a sale
+// (pos.sale.finalized) carries it, so the customer's email has a working receipt button.
+func (s *Service) ReceiptLink(order *ent.POSOrder) string { return s.receiptDownloadLink(order) }
+
 // GetReceiptShareLink resolves an order's durable public receipt-download link and customer
 // phone — used by the pos-ui "Share via WhatsApp" wa.me quick action, which needs the link
 // client-side to build the wa.me deep link WITHOUT going through notifications-service (no

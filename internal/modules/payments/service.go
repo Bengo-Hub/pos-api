@@ -200,6 +200,8 @@ type Service struct {
 	defaultCurrency string
 	// printQueue enqueues the final customer receipt for the on-site Local Print Agent.
 	printQueue *printing.Queue
+	// receiptLink builds the order's public receipt link for the sale event (nil: no link).
+	receiptLink func(*ent.POSOrder) string
 	// notifHub pushes the KRA eTIMS fiscal block to the selling cashier's terminal the instant
 	// a sale is signed — so the receipt's TIMS details appear via WS PUSH instead of the terminal
 	// polling the receipt endpoint for ~30-50s waiting for the async fiscalisation to land.
@@ -294,6 +296,12 @@ func (s *Service) SetCustomerResolver(r *customers.Resolver) {
 // SetPrintQueue wires the background print-job queue (final receipt on full payment).
 func (s *Service) SetPrintQueue(q *printing.Queue) {
 	s.printQueue = q
+}
+
+// SetReceiptLink wires the public receipt link builder (orders.Service.ReceiptLink). The
+// automatic receipt email after a sale needs it for its "Download receipt" button.
+func (s *Service) SetReceiptLink(f func(*ent.POSOrder) string) {
+	s.receiptLink = f
 }
 
 // CreatePaymentIntent creates a treasury payment intent and returns the intent ID + initiateUrl.
@@ -2083,6 +2091,13 @@ func (s *Service) publishSaleFinalized(ctx context.Context, order *ent.POSOrder)
 	// customer_phone so treasury can still key the AR ledger by phone. Anonymous sales send empty
 	// fields, as before.
 	events.WithRecipient(data, "customer", saleBuyer(crmContactID, customerName, customerPhone))
+	// The automatic receipt email (notifications-api pos/receipt_share) shows its download button
+	// only with this link; without it the button was bare text.
+	if s.receiptLink != nil {
+		if link := s.receiptLink(order); link != "" {
+			data["download_link"] = link
+		}
+	}
 
 	if err := s.publisher.PublishSaleFinalized(ctx, order.TenantID, data); err != nil {
 		s.log.Warn("failed to publish pos.sale.finalized", zap.String("order_id", order.ID.String()), zap.Error(err))
