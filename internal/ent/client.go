@@ -17,6 +17,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/bengobox/pos-service/internal/ent/appointment"
+	"github.com/bengobox/pos-service/internal/ent/approvalrequest"
 	"github.com/bengobox/pos-service/internal/ent/auditlog"
 	"github.com/bengobox/pos-service/internal/ent/bartab"
 	"github.com/bengobox/pos-service/internal/ent/bartabevent"
@@ -56,6 +57,8 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/mealentitlement"
 	"github.com/bengobox/pos-service/internal/ent/modifier"
 	"github.com/bengobox/pos-service/internal/ent/modifiergroup"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheet"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheetline"
 	"github.com/bengobox/pos-service/internal/ent/orderlink"
 	"github.com/bengobox/pos-service/internal/ent/ordervoidcode"
 	"github.com/bengobox/pos-service/internal/ent/outboxevent"
@@ -143,6 +146,8 @@ type Client struct {
 	Schema *migrate.Schema
 	// Appointment is the client for interacting with the Appointment builders.
 	Appointment *AppointmentClient
+	// ApprovalRequest is the client for interacting with the ApprovalRequest builders.
+	ApprovalRequest *ApprovalRequestClient
 	// AuditLog is the client for interacting with the AuditLog builders.
 	AuditLog *AuditLogClient
 	// BarTab is the client for interacting with the BarTab builders.
@@ -221,6 +226,10 @@ type Client struct {
 	Modifier *ModifierClient
 	// ModifierGroup is the client for interacting with the ModifierGroup builders.
 	ModifierGroup *ModifierGroupClient
+	// OffSystemSheet is the client for interacting with the OffSystemSheet builders.
+	OffSystemSheet *OffSystemSheetClient
+	// OffSystemSheetLine is the client for interacting with the OffSystemSheetLine builders.
+	OffSystemSheetLine *OffSystemSheetLineClient
 	// OrderLink is the client for interacting with the OrderLink builders.
 	OrderLink *OrderLinkClient
 	// OrderVoidCode is the client for interacting with the OrderVoidCode builders.
@@ -389,6 +398,7 @@ func NewClient(opts ...Option) *Client {
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.Appointment = NewAppointmentClient(c.config)
+	c.ApprovalRequest = NewApprovalRequestClient(c.config)
 	c.AuditLog = NewAuditLogClient(c.config)
 	c.BarTab = NewBarTabClient(c.config)
 	c.BarTabEvent = NewBarTabEventClient(c.config)
@@ -428,6 +438,8 @@ func (c *Client) init() {
 	c.MealEntitlement = NewMealEntitlementClient(c.config)
 	c.Modifier = NewModifierClient(c.config)
 	c.ModifierGroup = NewModifierGroupClient(c.config)
+	c.OffSystemSheet = NewOffSystemSheetClient(c.config)
+	c.OffSystemSheetLine = NewOffSystemSheetLineClient(c.config)
 	c.OrderLink = NewOrderLinkClient(c.config)
 	c.OrderVoidCode = NewOrderVoidCodeClient(c.config)
 	c.OutboxEvent = NewOutboxEventClient(c.config)
@@ -599,6 +611,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ctx:                      ctx,
 		config:                   cfg,
 		Appointment:              NewAppointmentClient(cfg),
+		ApprovalRequest:          NewApprovalRequestClient(cfg),
 		AuditLog:                 NewAuditLogClient(cfg),
 		BarTab:                   NewBarTabClient(cfg),
 		BarTabEvent:              NewBarTabEventClient(cfg),
@@ -638,6 +651,8 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		MealEntitlement:          NewMealEntitlementClient(cfg),
 		Modifier:                 NewModifierClient(cfg),
 		ModifierGroup:            NewModifierGroupClient(cfg),
+		OffSystemSheet:           NewOffSystemSheetClient(cfg),
+		OffSystemSheetLine:       NewOffSystemSheetLineClient(cfg),
 		OrderLink:                NewOrderLinkClient(cfg),
 		OrderVoidCode:            NewOrderVoidCodeClient(cfg),
 		OutboxEvent:              NewOutboxEventClient(cfg),
@@ -736,6 +751,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ctx:                      ctx,
 		config:                   cfg,
 		Appointment:              NewAppointmentClient(cfg),
+		ApprovalRequest:          NewApprovalRequestClient(cfg),
 		AuditLog:                 NewAuditLogClient(cfg),
 		BarTab:                   NewBarTabClient(cfg),
 		BarTabEvent:              NewBarTabEventClient(cfg),
@@ -775,6 +791,8 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		MealEntitlement:          NewMealEntitlementClient(cfg),
 		Modifier:                 NewModifierClient(cfg),
 		ModifierGroup:            NewModifierGroupClient(cfg),
+		OffSystemSheet:           NewOffSystemSheetClient(cfg),
+		OffSystemSheetLine:       NewOffSystemSheetLineClient(cfg),
 		OrderLink:                NewOrderLinkClient(cfg),
 		OrderVoidCode:            NewOrderVoidCodeClient(cfg),
 		OutboxEvent:              NewOutboxEventClient(cfg),
@@ -882,16 +900,17 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.Appointment, c.AuditLog, c.BarTab, c.BarTabEvent, c.BillSplit, c.CashDrawer,
-		c.CashDrawerEvent, c.ChannelIntegration, c.ChannelSyncJob, c.ClientRecord,
-		c.CommissionRecord, c.CommissionRule, c.CustomerBalanceCache, c.DailyClosing,
-		c.DocumentSequence, c.EventBooking, c.Facility, c.FacilityBooking,
-		c.FeatureOverride, c.GiftCard, c.GiftCardTransaction, c.HeldItem,
-		c.HousekeepingTask, c.IdempotencyKey, c.IntegrationSetting,
-		c.InventorySnapshot, c.KDSStation, c.KDSSyncFailure, c.KDSTicket,
-		c.LayawayPayment, c.LayawayPlan, c.LeaveRequest, c.LicenseUsageSnapshot,
-		c.LostFoundItem, c.LoyaltyAccount, c.LoyaltyProgram, c.LoyaltyTransaction,
-		c.MealEntitlement, c.Modifier, c.ModifierGroup, c.OrderLink, c.OrderVoidCode,
+		c.Appointment, c.ApprovalRequest, c.AuditLog, c.BarTab, c.BarTabEvent,
+		c.BillSplit, c.CashDrawer, c.CashDrawerEvent, c.ChannelIntegration,
+		c.ChannelSyncJob, c.ClientRecord, c.CommissionRecord, c.CommissionRule,
+		c.CustomerBalanceCache, c.DailyClosing, c.DocumentSequence, c.EventBooking,
+		c.Facility, c.FacilityBooking, c.FeatureOverride, c.GiftCard,
+		c.GiftCardTransaction, c.HeldItem, c.HousekeepingTask, c.IdempotencyKey,
+		c.IntegrationSetting, c.InventorySnapshot, c.KDSStation, c.KDSSyncFailure,
+		c.KDSTicket, c.LayawayPayment, c.LayawayPlan, c.LeaveRequest,
+		c.LicenseUsageSnapshot, c.LostFoundItem, c.LoyaltyAccount, c.LoyaltyProgram,
+		c.LoyaltyTransaction, c.MealEntitlement, c.Modifier, c.ModifierGroup,
+		c.OffSystemSheet, c.OffSystemSheetLine, c.OrderLink, c.OrderVoidCode,
 		c.OutboxEvent, c.Outlet, c.OutletSetting, c.POSCatalogOverride, c.POSDevice,
 		c.POSDeviceSession, c.POSLineModifier, c.POSOrder, c.POSOrderEvent,
 		c.POSOrderLine, c.POSPayment, c.POSPermission, c.POSRefund, c.POSReturn,
@@ -920,16 +939,17 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.Appointment, c.AuditLog, c.BarTab, c.BarTabEvent, c.BillSplit, c.CashDrawer,
-		c.CashDrawerEvent, c.ChannelIntegration, c.ChannelSyncJob, c.ClientRecord,
-		c.CommissionRecord, c.CommissionRule, c.CustomerBalanceCache, c.DailyClosing,
-		c.DocumentSequence, c.EventBooking, c.Facility, c.FacilityBooking,
-		c.FeatureOverride, c.GiftCard, c.GiftCardTransaction, c.HeldItem,
-		c.HousekeepingTask, c.IdempotencyKey, c.IntegrationSetting,
-		c.InventorySnapshot, c.KDSStation, c.KDSSyncFailure, c.KDSTicket,
-		c.LayawayPayment, c.LayawayPlan, c.LeaveRequest, c.LicenseUsageSnapshot,
-		c.LostFoundItem, c.LoyaltyAccount, c.LoyaltyProgram, c.LoyaltyTransaction,
-		c.MealEntitlement, c.Modifier, c.ModifierGroup, c.OrderLink, c.OrderVoidCode,
+		c.Appointment, c.ApprovalRequest, c.AuditLog, c.BarTab, c.BarTabEvent,
+		c.BillSplit, c.CashDrawer, c.CashDrawerEvent, c.ChannelIntegration,
+		c.ChannelSyncJob, c.ClientRecord, c.CommissionRecord, c.CommissionRule,
+		c.CustomerBalanceCache, c.DailyClosing, c.DocumentSequence, c.EventBooking,
+		c.Facility, c.FacilityBooking, c.FeatureOverride, c.GiftCard,
+		c.GiftCardTransaction, c.HeldItem, c.HousekeepingTask, c.IdempotencyKey,
+		c.IntegrationSetting, c.InventorySnapshot, c.KDSStation, c.KDSSyncFailure,
+		c.KDSTicket, c.LayawayPayment, c.LayawayPlan, c.LeaveRequest,
+		c.LicenseUsageSnapshot, c.LostFoundItem, c.LoyaltyAccount, c.LoyaltyProgram,
+		c.LoyaltyTransaction, c.MealEntitlement, c.Modifier, c.ModifierGroup,
+		c.OffSystemSheet, c.OffSystemSheetLine, c.OrderLink, c.OrderVoidCode,
 		c.OutboxEvent, c.Outlet, c.OutletSetting, c.POSCatalogOverride, c.POSDevice,
 		c.POSDeviceSession, c.POSLineModifier, c.POSOrder, c.POSOrderEvent,
 		c.POSOrderLine, c.POSPayment, c.POSPermission, c.POSRefund, c.POSReturn,
@@ -959,6 +979,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
 	case *AppointmentMutation:
 		return c.Appointment.mutate(ctx, m)
+	case *ApprovalRequestMutation:
+		return c.ApprovalRequest.mutate(ctx, m)
 	case *AuditLogMutation:
 		return c.AuditLog.mutate(ctx, m)
 	case *BarTabMutation:
@@ -1037,6 +1059,10 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Modifier.mutate(ctx, m)
 	case *ModifierGroupMutation:
 		return c.ModifierGroup.mutate(ctx, m)
+	case *OffSystemSheetMutation:
+		return c.OffSystemSheet.mutate(ctx, m)
+	case *OffSystemSheetLineMutation:
+		return c.OffSystemSheetLine.mutate(ctx, m)
 	case *OrderLinkMutation:
 		return c.OrderLink.mutate(ctx, m)
 	case *OrderVoidCodeMutation:
@@ -1328,6 +1354,139 @@ func (c *AppointmentClient) mutate(ctx context.Context, m *AppointmentMutation) 
 		return (&AppointmentDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown Appointment mutation op: %q", m.Op())
+	}
+}
+
+// ApprovalRequestClient is a client for the ApprovalRequest schema.
+type ApprovalRequestClient struct {
+	config
+}
+
+// NewApprovalRequestClient returns a client for the ApprovalRequest from the given config.
+func NewApprovalRequestClient(c config) *ApprovalRequestClient {
+	return &ApprovalRequestClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `approvalrequest.Hooks(f(g(h())))`.
+func (c *ApprovalRequestClient) Use(hooks ...Hook) {
+	c.hooks.ApprovalRequest = append(c.hooks.ApprovalRequest, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `approvalrequest.Intercept(f(g(h())))`.
+func (c *ApprovalRequestClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ApprovalRequest = append(c.inters.ApprovalRequest, interceptors...)
+}
+
+// Create returns a builder for creating a ApprovalRequest entity.
+func (c *ApprovalRequestClient) Create() *ApprovalRequestCreate {
+	mutation := newApprovalRequestMutation(c.config, OpCreate)
+	return &ApprovalRequestCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ApprovalRequest entities.
+func (c *ApprovalRequestClient) CreateBulk(builders ...*ApprovalRequestCreate) *ApprovalRequestCreateBulk {
+	return &ApprovalRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ApprovalRequestClient) MapCreateBulk(slice any, setFunc func(*ApprovalRequestCreate, int)) *ApprovalRequestCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ApprovalRequestCreateBulk{err: fmt.Errorf("calling to ApprovalRequestClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ApprovalRequestCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ApprovalRequestCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ApprovalRequest.
+func (c *ApprovalRequestClient) Update() *ApprovalRequestUpdate {
+	mutation := newApprovalRequestMutation(c.config, OpUpdate)
+	return &ApprovalRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ApprovalRequestClient) UpdateOne(_m *ApprovalRequest) *ApprovalRequestUpdateOne {
+	mutation := newApprovalRequestMutation(c.config, OpUpdateOne, withApprovalRequest(_m))
+	return &ApprovalRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ApprovalRequestClient) UpdateOneID(id uuid.UUID) *ApprovalRequestUpdateOne {
+	mutation := newApprovalRequestMutation(c.config, OpUpdateOne, withApprovalRequestID(id))
+	return &ApprovalRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ApprovalRequest.
+func (c *ApprovalRequestClient) Delete() *ApprovalRequestDelete {
+	mutation := newApprovalRequestMutation(c.config, OpDelete)
+	return &ApprovalRequestDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ApprovalRequestClient) DeleteOne(_m *ApprovalRequest) *ApprovalRequestDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ApprovalRequestClient) DeleteOneID(id uuid.UUID) *ApprovalRequestDeleteOne {
+	builder := c.Delete().Where(approvalrequest.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ApprovalRequestDeleteOne{builder}
+}
+
+// Query returns a query builder for ApprovalRequest.
+func (c *ApprovalRequestClient) Query() *ApprovalRequestQuery {
+	return &ApprovalRequestQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeApprovalRequest},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ApprovalRequest entity by its id.
+func (c *ApprovalRequestClient) Get(ctx context.Context, id uuid.UUID) (*ApprovalRequest, error) {
+	return c.Query().Where(approvalrequest.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ApprovalRequestClient) GetX(ctx context.Context, id uuid.UUID) *ApprovalRequest {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ApprovalRequestClient) Hooks() []Hook {
+	return c.hooks.ApprovalRequest
+}
+
+// Interceptors returns the client interceptors.
+func (c *ApprovalRequestClient) Interceptors() []Interceptor {
+	return c.inters.ApprovalRequest
+}
+
+func (c *ApprovalRequestClient) mutate(ctx context.Context, m *ApprovalRequestMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ApprovalRequestCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ApprovalRequestUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ApprovalRequestUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ApprovalRequestDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ApprovalRequest mutation op: %q", m.Op())
 	}
 }
 
@@ -6739,6 +6898,304 @@ func (c *ModifierGroupClient) mutate(ctx context.Context, m *ModifierGroupMutati
 		return (&ModifierGroupDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ModifierGroup mutation op: %q", m.Op())
+	}
+}
+
+// OffSystemSheetClient is a client for the OffSystemSheet schema.
+type OffSystemSheetClient struct {
+	config
+}
+
+// NewOffSystemSheetClient returns a client for the OffSystemSheet from the given config.
+func NewOffSystemSheetClient(c config) *OffSystemSheetClient {
+	return &OffSystemSheetClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `offsystemsheet.Hooks(f(g(h())))`.
+func (c *OffSystemSheetClient) Use(hooks ...Hook) {
+	c.hooks.OffSystemSheet = append(c.hooks.OffSystemSheet, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `offsystemsheet.Intercept(f(g(h())))`.
+func (c *OffSystemSheetClient) Intercept(interceptors ...Interceptor) {
+	c.inters.OffSystemSheet = append(c.inters.OffSystemSheet, interceptors...)
+}
+
+// Create returns a builder for creating a OffSystemSheet entity.
+func (c *OffSystemSheetClient) Create() *OffSystemSheetCreate {
+	mutation := newOffSystemSheetMutation(c.config, OpCreate)
+	return &OffSystemSheetCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of OffSystemSheet entities.
+func (c *OffSystemSheetClient) CreateBulk(builders ...*OffSystemSheetCreate) *OffSystemSheetCreateBulk {
+	return &OffSystemSheetCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *OffSystemSheetClient) MapCreateBulk(slice any, setFunc func(*OffSystemSheetCreate, int)) *OffSystemSheetCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &OffSystemSheetCreateBulk{err: fmt.Errorf("calling to OffSystemSheetClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*OffSystemSheetCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &OffSystemSheetCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for OffSystemSheet.
+func (c *OffSystemSheetClient) Update() *OffSystemSheetUpdate {
+	mutation := newOffSystemSheetMutation(c.config, OpUpdate)
+	return &OffSystemSheetUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *OffSystemSheetClient) UpdateOne(_m *OffSystemSheet) *OffSystemSheetUpdateOne {
+	mutation := newOffSystemSheetMutation(c.config, OpUpdateOne, withOffSystemSheet(_m))
+	return &OffSystemSheetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *OffSystemSheetClient) UpdateOneID(id uuid.UUID) *OffSystemSheetUpdateOne {
+	mutation := newOffSystemSheetMutation(c.config, OpUpdateOne, withOffSystemSheetID(id))
+	return &OffSystemSheetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for OffSystemSheet.
+func (c *OffSystemSheetClient) Delete() *OffSystemSheetDelete {
+	mutation := newOffSystemSheetMutation(c.config, OpDelete)
+	return &OffSystemSheetDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *OffSystemSheetClient) DeleteOne(_m *OffSystemSheet) *OffSystemSheetDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *OffSystemSheetClient) DeleteOneID(id uuid.UUID) *OffSystemSheetDeleteOne {
+	builder := c.Delete().Where(offsystemsheet.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &OffSystemSheetDeleteOne{builder}
+}
+
+// Query returns a query builder for OffSystemSheet.
+func (c *OffSystemSheetClient) Query() *OffSystemSheetQuery {
+	return &OffSystemSheetQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeOffSystemSheet},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a OffSystemSheet entity by its id.
+func (c *OffSystemSheetClient) Get(ctx context.Context, id uuid.UUID) (*OffSystemSheet, error) {
+	return c.Query().Where(offsystemsheet.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *OffSystemSheetClient) GetX(ctx context.Context, id uuid.UUID) *OffSystemSheet {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryLines queries the lines edge of a OffSystemSheet.
+func (c *OffSystemSheetClient) QueryLines(_m *OffSystemSheet) *OffSystemSheetLineQuery {
+	query := (&OffSystemSheetLineClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(offsystemsheet.Table, offsystemsheet.FieldID, id),
+			sqlgraph.To(offsystemsheetline.Table, offsystemsheetline.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, offsystemsheet.LinesTable, offsystemsheet.LinesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *OffSystemSheetClient) Hooks() []Hook {
+	return c.hooks.OffSystemSheet
+}
+
+// Interceptors returns the client interceptors.
+func (c *OffSystemSheetClient) Interceptors() []Interceptor {
+	return c.inters.OffSystemSheet
+}
+
+func (c *OffSystemSheetClient) mutate(ctx context.Context, m *OffSystemSheetMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&OffSystemSheetCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&OffSystemSheetUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&OffSystemSheetUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&OffSystemSheetDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown OffSystemSheet mutation op: %q", m.Op())
+	}
+}
+
+// OffSystemSheetLineClient is a client for the OffSystemSheetLine schema.
+type OffSystemSheetLineClient struct {
+	config
+}
+
+// NewOffSystemSheetLineClient returns a client for the OffSystemSheetLine from the given config.
+func NewOffSystemSheetLineClient(c config) *OffSystemSheetLineClient {
+	return &OffSystemSheetLineClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `offsystemsheetline.Hooks(f(g(h())))`.
+func (c *OffSystemSheetLineClient) Use(hooks ...Hook) {
+	c.hooks.OffSystemSheetLine = append(c.hooks.OffSystemSheetLine, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `offsystemsheetline.Intercept(f(g(h())))`.
+func (c *OffSystemSheetLineClient) Intercept(interceptors ...Interceptor) {
+	c.inters.OffSystemSheetLine = append(c.inters.OffSystemSheetLine, interceptors...)
+}
+
+// Create returns a builder for creating a OffSystemSheetLine entity.
+func (c *OffSystemSheetLineClient) Create() *OffSystemSheetLineCreate {
+	mutation := newOffSystemSheetLineMutation(c.config, OpCreate)
+	return &OffSystemSheetLineCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of OffSystemSheetLine entities.
+func (c *OffSystemSheetLineClient) CreateBulk(builders ...*OffSystemSheetLineCreate) *OffSystemSheetLineCreateBulk {
+	return &OffSystemSheetLineCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *OffSystemSheetLineClient) MapCreateBulk(slice any, setFunc func(*OffSystemSheetLineCreate, int)) *OffSystemSheetLineCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &OffSystemSheetLineCreateBulk{err: fmt.Errorf("calling to OffSystemSheetLineClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*OffSystemSheetLineCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &OffSystemSheetLineCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for OffSystemSheetLine.
+func (c *OffSystemSheetLineClient) Update() *OffSystemSheetLineUpdate {
+	mutation := newOffSystemSheetLineMutation(c.config, OpUpdate)
+	return &OffSystemSheetLineUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *OffSystemSheetLineClient) UpdateOne(_m *OffSystemSheetLine) *OffSystemSheetLineUpdateOne {
+	mutation := newOffSystemSheetLineMutation(c.config, OpUpdateOne, withOffSystemSheetLine(_m))
+	return &OffSystemSheetLineUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *OffSystemSheetLineClient) UpdateOneID(id uuid.UUID) *OffSystemSheetLineUpdateOne {
+	mutation := newOffSystemSheetLineMutation(c.config, OpUpdateOne, withOffSystemSheetLineID(id))
+	return &OffSystemSheetLineUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for OffSystemSheetLine.
+func (c *OffSystemSheetLineClient) Delete() *OffSystemSheetLineDelete {
+	mutation := newOffSystemSheetLineMutation(c.config, OpDelete)
+	return &OffSystemSheetLineDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *OffSystemSheetLineClient) DeleteOne(_m *OffSystemSheetLine) *OffSystemSheetLineDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *OffSystemSheetLineClient) DeleteOneID(id uuid.UUID) *OffSystemSheetLineDeleteOne {
+	builder := c.Delete().Where(offsystemsheetline.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &OffSystemSheetLineDeleteOne{builder}
+}
+
+// Query returns a query builder for OffSystemSheetLine.
+func (c *OffSystemSheetLineClient) Query() *OffSystemSheetLineQuery {
+	return &OffSystemSheetLineQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeOffSystemSheetLine},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a OffSystemSheetLine entity by its id.
+func (c *OffSystemSheetLineClient) Get(ctx context.Context, id uuid.UUID) (*OffSystemSheetLine, error) {
+	return c.Query().Where(offsystemsheetline.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *OffSystemSheetLineClient) GetX(ctx context.Context, id uuid.UUID) *OffSystemSheetLine {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QuerySheet queries the sheet edge of a OffSystemSheetLine.
+func (c *OffSystemSheetLineClient) QuerySheet(_m *OffSystemSheetLine) *OffSystemSheetQuery {
+	query := (&OffSystemSheetClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(offsystemsheetline.Table, offsystemsheetline.FieldID, id),
+			sqlgraph.To(offsystemsheet.Table, offsystemsheet.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, offsystemsheetline.SheetTable, offsystemsheetline.SheetColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *OffSystemSheetLineClient) Hooks() []Hook {
+	return c.hooks.OffSystemSheetLine
+}
+
+// Interceptors returns the client interceptors.
+func (c *OffSystemSheetLineClient) Interceptors() []Interceptor {
+	return c.inters.OffSystemSheetLine
+}
+
+func (c *OffSystemSheetLineClient) mutate(ctx context.Context, m *OffSystemSheetLineMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&OffSystemSheetLineCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&OffSystemSheetLineUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&OffSystemSheetLineUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&OffSystemSheetLineDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown OffSystemSheetLine mutation op: %q", m.Op())
 	}
 }
 
@@ -18127,24 +18584,25 @@ func (c *WeighingScaleReadingClient) mutate(ctx context.Context, m *WeighingScal
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Appointment, AuditLog, BarTab, BarTabEvent, BillSplit, CashDrawer,
-		CashDrawerEvent, ChannelIntegration, ChannelSyncJob, ClientRecord,
+		Appointment, ApprovalRequest, AuditLog, BarTab, BarTabEvent, BillSplit,
+		CashDrawer, CashDrawerEvent, ChannelIntegration, ChannelSyncJob, ClientRecord,
 		CommissionRecord, CommissionRule, CustomerBalanceCache, DailyClosing,
 		DocumentSequence, EventBooking, Facility, FacilityBooking, FeatureOverride,
 		GiftCard, GiftCardTransaction, HeldItem, HousekeepingTask, IdempotencyKey,
 		IntegrationSetting, InventorySnapshot, KDSStation, KDSSyncFailure, KDSTicket,
 		LayawayPayment, LayawayPlan, LeaveRequest, LicenseUsageSnapshot, LostFoundItem,
 		LoyaltyAccount, LoyaltyProgram, LoyaltyTransaction, MealEntitlement, Modifier,
-		ModifierGroup, OrderLink, OrderVoidCode, OutboxEvent, Outlet, OutletSetting,
-		POSCatalogOverride, POSDevice, POSDeviceSession, POSLineModifier, POSOrder,
-		POSOrderEvent, POSOrderLine, POSPayment, POSPermission, POSRefund, POSReturn,
-		POSReturnLine, POSReversal, POSRole, POSRolePermission, POSRoleV2, POSSaleEdit,
-		POSSaleShred, POSUserRoleAssignment, PosNotification, PriceBook, PriceBookItem,
-		PrintAgent, PrintJob, Promotion, PromotionApplication, PromotionRedemption,
-		PromotionRule, RateLimitConfig, Referral, RepairJob, RepairJobEvent,
-		RepairJobPart, Resource, Room, RoomAmenity, RoomAmenityAssignment, RoomBooking,
-		RoomDamageReport, RoomFolioItem, RoomFolioPayment, RoomGuest, Section,
-		SerialNumberLog, ServiceConfig, ServicePackage, ServicePackagePurchase,
+		ModifierGroup, OffSystemSheet, OffSystemSheetLine, OrderLink, OrderVoidCode,
+		OutboxEvent, Outlet, OutletSetting, POSCatalogOverride, POSDevice,
+		POSDeviceSession, POSLineModifier, POSOrder, POSOrderEvent, POSOrderLine,
+		POSPayment, POSPermission, POSRefund, POSReturn, POSReturnLine, POSReversal,
+		POSRole, POSRolePermission, POSRoleV2, POSSaleEdit, POSSaleShred,
+		POSUserRoleAssignment, PosNotification, PriceBook, PriceBookItem, PrintAgent,
+		PrintJob, Promotion, PromotionApplication, PromotionRedemption, PromotionRule,
+		RateLimitConfig, Referral, RepairJob, RepairJobEvent, RepairJobPart, Resource,
+		Room, RoomAmenity, RoomAmenityAssignment, RoomBooking, RoomDamageReport,
+		RoomFolioItem, RoomFolioPayment, RoomGuest, Section, SerialNumberLog,
+		ServiceConfig, ServicePackage, ServicePackagePurchase,
 		ServicePackageRedemption, ServiceQueueEntry, ShiftRotation, ShiftRotationSlot,
 		StaffAdvance, StaffMember, StaffOutlet, StaffPayroll, StaffPayrollLine,
 		StaffPurchaseLink, StaffSchedule, StaffShiftOverride, StockAlertSubscription,
@@ -18153,24 +18611,25 @@ type (
 		WebhookSubscription, WeighingScaleReading []ent.Hook
 	}
 	inters struct {
-		Appointment, AuditLog, BarTab, BarTabEvent, BillSplit, CashDrawer,
-		CashDrawerEvent, ChannelIntegration, ChannelSyncJob, ClientRecord,
+		Appointment, ApprovalRequest, AuditLog, BarTab, BarTabEvent, BillSplit,
+		CashDrawer, CashDrawerEvent, ChannelIntegration, ChannelSyncJob, ClientRecord,
 		CommissionRecord, CommissionRule, CustomerBalanceCache, DailyClosing,
 		DocumentSequence, EventBooking, Facility, FacilityBooking, FeatureOverride,
 		GiftCard, GiftCardTransaction, HeldItem, HousekeepingTask, IdempotencyKey,
 		IntegrationSetting, InventorySnapshot, KDSStation, KDSSyncFailure, KDSTicket,
 		LayawayPayment, LayawayPlan, LeaveRequest, LicenseUsageSnapshot, LostFoundItem,
 		LoyaltyAccount, LoyaltyProgram, LoyaltyTransaction, MealEntitlement, Modifier,
-		ModifierGroup, OrderLink, OrderVoidCode, OutboxEvent, Outlet, OutletSetting,
-		POSCatalogOverride, POSDevice, POSDeviceSession, POSLineModifier, POSOrder,
-		POSOrderEvent, POSOrderLine, POSPayment, POSPermission, POSRefund, POSReturn,
-		POSReturnLine, POSReversal, POSRole, POSRolePermission, POSRoleV2, POSSaleEdit,
-		POSSaleShred, POSUserRoleAssignment, PosNotification, PriceBook, PriceBookItem,
-		PrintAgent, PrintJob, Promotion, PromotionApplication, PromotionRedemption,
-		PromotionRule, RateLimitConfig, Referral, RepairJob, RepairJobEvent,
-		RepairJobPart, Resource, Room, RoomAmenity, RoomAmenityAssignment, RoomBooking,
-		RoomDamageReport, RoomFolioItem, RoomFolioPayment, RoomGuest, Section,
-		SerialNumberLog, ServiceConfig, ServicePackage, ServicePackagePurchase,
+		ModifierGroup, OffSystemSheet, OffSystemSheetLine, OrderLink, OrderVoidCode,
+		OutboxEvent, Outlet, OutletSetting, POSCatalogOverride, POSDevice,
+		POSDeviceSession, POSLineModifier, POSOrder, POSOrderEvent, POSOrderLine,
+		POSPayment, POSPermission, POSRefund, POSReturn, POSReturnLine, POSReversal,
+		POSRole, POSRolePermission, POSRoleV2, POSSaleEdit, POSSaleShred,
+		POSUserRoleAssignment, PosNotification, PriceBook, PriceBookItem, PrintAgent,
+		PrintJob, Promotion, PromotionApplication, PromotionRedemption, PromotionRule,
+		RateLimitConfig, Referral, RepairJob, RepairJobEvent, RepairJobPart, Resource,
+		Room, RoomAmenity, RoomAmenityAssignment, RoomBooking, RoomDamageReport,
+		RoomFolioItem, RoomFolioPayment, RoomGuest, Section, SerialNumberLog,
+		ServiceConfig, ServicePackage, ServicePackagePurchase,
 		ServicePackageRedemption, ServiceQueueEntry, ShiftRotation, ShiftRotationSlot,
 		StaffAdvance, StaffMember, StaffOutlet, StaffPayroll, StaffPayrollLine,
 		StaffPurchaseLink, StaffSchedule, StaffShiftOverride, StockAlertSubscription,

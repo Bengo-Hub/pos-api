@@ -33,6 +33,9 @@ var actionApprovalCodes = map[string]bool{
 	"order.adjustment":        true,
 	"price.override":          true,
 	"catalog.oos_override":    true,
+	// An approval-ladder request (C32): any signed-in staff member may mint it; the ladder checks
+	// the minter's role at the level when the code is redeemed.
+	approvalRequestAction: true,
 }
 
 type generateActionCodeInput struct {
@@ -56,11 +59,6 @@ func (h *POSOrderHandler) GenerateActionApprovalCode(w http.ResponseWriter, r *h
 		jsonError(w, "unauthenticated", http.StatusUnauthorized)
 		return
 	}
-	// Same authority the live PIN/card step-up requires — this is what makes the code trustworthy.
-	if !claims.IsPlatformOwner && !hasOverrideRole(claims.Roles) {
-		jsonError(w, "only a manager can authorize this action", http.StatusForbidden)
-		return
-	}
 	approverID, _ := uuid.Parse(claims.Subject)
 
 	var input generateActionCodeInput
@@ -70,6 +68,12 @@ func (h *POSOrderHandler) GenerateActionApprovalCode(w http.ResponseWriter, r *h
 	}
 	if !actionApprovalCodes[input.Action] {
 		jsonError(w, "unsupported approval action", http.StatusBadRequest)
+		return
+	}
+	// Same authority the live PIN/card step-up requires — this is what makes the code trustworthy.
+	// A ladder request code is checked against the minter's role when it is redeemed instead.
+	if input.Action != approvalRequestAction && !claims.IsPlatformOwner && !hasOverrideRole(claims.Roles) {
+		jsonError(w, "only a manager can authorize this action", http.StatusForbidden)
 		return
 	}
 	// A code MUST be pinned to the outlet it authorizes — a manager managing multiple branches

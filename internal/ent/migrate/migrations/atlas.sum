@@ -1,4 +1,4 @@
-h1:ByqNaTvyRdEMKvr28uSjakSN7RRWRn9ANLdSeFBWqKA=
+h1:e0h9QP/qjyv9xO7gAAhk4YVYRtr6JlFCSqE4xByxqbo=
 20260324210314_initial_schema.sql h1:8WHKMbxepApeXbtn9GEKhkcMGLPE78NJhJLqHGFrzm0=
 20260403120000_fix_outbox_events_schema.sql h1:FLqJYfcJ3iXa8S+30w6k0p0Qy1vc4uSwtVeFyPNbN1Y=
 20260507090905_hotel_module.sql h1:WsuFTGLqo1P7PMQCkfIiYH/218TYqvThShTANwG5szY=
@@ -116,3 +116,4 @@ h1:ByqNaTvyRdEMKvr28uSjakSN7RRWRn9ANLdSeFBWqKA=
 20261114010000_crm_contact_indexes.sql h1:58HE3PnooXiCGu5F9uIgaHt6hFZlqq4bRmt0BJw92zA=
 20261122120000_add_kds_ticket_day_window_index.sql h1:LwoR/i+wsMx3QfSlzk/RF6AGkU4dagaW5iFJ68gukp8=
 20261208090000_repair_job_crm_contact.sql h1:csEGgb0OpP/AibS9+jdT9QVsObmbyHimyiQQIs0xIPM=
+20261212090000_cash_control_approvals_offsystem.sql h1:MonHJbs/F6o57Cj5N859AqySMtIWkBpFtq8NlqO8wY8=

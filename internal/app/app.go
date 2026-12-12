@@ -34,6 +34,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/migrate"
 	handlers "github.com/bengobox/pos-service/internal/http/handlers"
 	router "github.com/bengobox/pos-service/internal/http/router"
+	"github.com/bengobox/pos-service/internal/modules/approvals"
 	catalogmodule "github.com/bengobox/pos-service/internal/modules/catalog"
 	"github.com/bengobox/pos-service/internal/modules/customers"
 	"github.com/bengobox/pos-service/internal/modules/documents"
@@ -54,6 +55,7 @@ import (
 	shiftsmodule "github.com/bengobox/pos-service/internal/modules/shifts"
 	"github.com/bengobox/pos-service/internal/modules/staffcredit"
 	"github.com/bengobox/pos-service/internal/modules/tenant"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	treasurymodule "github.com/bengobox/pos-service/internal/modules/treasury"
 	webhookmodule "github.com/bengobox/pos-service/internal/modules/webhooks"
 	"github.com/bengobox/pos-service/internal/platform/database"
@@ -385,10 +387,17 @@ func New(ctx context.Context) (*App, error) {
 
 	// Centralized audit trail for sensitive/fraud-relevant actions.
 	auditSvc := audit.NewService(entClient, log)
+	// Per-till cashier limits and the approval ladder (C32). Platform defaults are seeded once
+	// (tenant rows exist only after a tenant customises them); every default is off.
+	approvalSvc := approvals.NewService(entClient, log, auditSvc)
+	if err := tenantconfig.EnsurePlatformDefaults(context.Background(), entClient); err != nil {
+		log.Warn("tenant settings: platform defaults not seeded", zap.Error(err))
+	}
 
 	// Create HTTP handlers
 	orderHandler := handlers.NewPOSOrderHandler(log, entClient, orderSvc, subsClient)
 	orderHandler.SetAuditService(auditSvc)
+	orderHandler.SetApprovalService(approvalSvc)
 	// Line-edit price corrections can optionally propagate to the inventory catalog.
 	orderHandler.SetInventoryClient(inventoryClient)
 	// Only used to confirm actual fiscal status before a void-refusal message mentions KRA eTIMS.
@@ -417,6 +426,7 @@ func New(ctx context.Context) (*App, error) {
 	}
 	drawerHandler := handlers.NewDrawerHandler(log, entClient, drawerPublisher)
 	drawerHandler.SetAuditService(auditSvc)
+	drawerHandler.SetApprovalService(approvalSvc)
 	barTabHandler := handlers.NewBarTabHandler(log, entClient)
 	promotionHandler := handlers.NewPromotionHandler(log, entClient, promoSvc)
 	// Storefront-banner feature gate (subscriptions.FeatureStorefrontBanner) — enforced inline
@@ -474,6 +484,7 @@ func New(ctx context.Context) (*App, error) {
 	// Complimentary/no-charge tender, and audits who approved it.
 	paymentHandler.SetTerminalSecret(terminalJWTSecret)
 	paymentHandler.SetAuditService(auditSvc)
+	paymentHandler.SetApprovalService(approvalSvc)
 	publicOutletHandler := handlers.NewPublicOutletHandler(log, entClient)
 
 	// Retail module: layaway plans, weighing scale, purchase orders proxy
@@ -576,6 +587,7 @@ func New(ctx context.Context) (*App, error) {
 	returnsSvc.SetOrderCompletion(paymentSvc)
 	// Branding + platform-owner footer for the printable refund receipt.
 	returnHandler := handlers.NewReturnHandler(log, entClient, returnsSvc).WithBranding(tenantCache, cfg.Auth.ServiceURL)
+	returnHandler.SetApprovalService(approvalSvc)
 	// Transaction reversals (platform-owner data-repair tool): orchestrates pos totals,
 	// inventory consumption reversal, treasury GL and eTIMS credit note per reversal.
 	reversalSvc := reversals.NewService(log, entClient, orderSvc, treasuryClient, inventoryClient)
@@ -885,7 +897,7 @@ func New(ctx context.Context) (*App, error) {
 	staffAdminHandler := handlers.NewStaffHandler(log.Named("staff-admin"), entClient, cfg.Auth.ServiceURL, cfg.Treasury.InternalServiceKey)
 	// Repair / job-card module (device repair lifecycle: intake -> ... -> settled via POS)
 	repairHandler := handlers.NewRepairHandler(log, entClient)
-	repairHandler.WithSequence(docSeqSvc) // repair_job numbers via the document sequence
+	repairHandler.WithSequence(docSeqSvc)         // repair_job numbers via the document sequence
 	repairHandler.WithCustomers(customerResolver) // intake customers link to the CRM contact
 
 	// Settings → Documents: per-tenant document-numbering config API (numeric by default).
@@ -909,7 +921,10 @@ func New(ctx context.Context) (*App, error) {
 
 	chiRouter := router.New(log, healthHandler, authMiddleware, entClient, identitySvc, orderHandler, catalogHandler, tableHandler, tenderHandler, paymentHandler, drawerHandler, barTabHandler, promotionHandler, rbacHandler, rbacSvc, hotelHandler, kdsHandler, deviceHandler, pinAuthHandler, publicOutletHandler, closingHandler, returnHandler, reversalHandler, saleDeleteHandler, saleEditHandler, receiptHandler, menuHandler, layawayHandler, scaleHandler, appointmentHandler, commissionHandler, staffScheduleHandler, shiftOverrideHandler, leaveRequestHandler, shiftRotationHandler, loyaltyHandler, reportsHandler, reportPDFHandler, webhookHandler, onlineOrderHandler, serviceConfigHandler, serviceSettingsHandler, docSequenceHandler, notificationsHandler, queueHandler, billSplitHandler, resourceHandler, commissionRuleHandler, packageHandler, clientHandler, channelHandler, printHandler, printJobsHandler, printAgentAPIHandler, payrollHandler, staffAdminHandler, repairHandler, cfg.HTTP.AllowedOrigins, redisClient, cfg.Treasury.InternalServiceKey, screensaverMediaHandler, mediaStore.MediaHandler(), recipeCOGSBackfillHandler, catalogCostBackfillHandler, maintenanceWindowHandler,
 		tenantexport.Handler(sqlDB, tenantexport.Options{Service: "pos", InternalKey: cfg.Treasury.InternalServiceKey}),
-		loyaltyMergeHandler)
+		loyaltyMergeHandler,
+		handlers.NewApprovalRequestHandler(log, entClient, approvalSvc, terminalJWTSecret).RegisterRoutes,
+		handlers.NewTenantSettingsHandler(log, entClient, auditSvc).RegisterRoutes,
+		handlers.NewOffSystemSheetHandler(log, entClient, orderHandler, mediaStore, auditSvc, rbacSvc, paymentSvc.PublishSaleFinalized).RegisterRoutes)
 
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.HTTP.Host, cfg.HTTP.Port),

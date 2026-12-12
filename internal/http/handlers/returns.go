@@ -17,8 +17,10 @@ import (
 	entoutlet "github.com/bengobox/pos-service/internal/ent/outlet"
 	entposorder "github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/posreturn"
+	"github.com/bengobox/pos-service/internal/modules/approvals"
 	"github.com/bengobox/pos-service/internal/modules/payments"
 	"github.com/bengobox/pos-service/internal/modules/returns"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 )
 
 // ReturnHandler is a thin HTTP adapter over returns.Service — it decodes requests, resolves
@@ -34,7 +36,12 @@ type ReturnHandler struct {
 	// through the shared tenant cache, exactly as ReceiptHandler does for a sale receipt.
 	cache   *sharedcache.Aside
 	authURL string
+	// approvalSvc gates returns above the till's limit (C32). Optional.
+	approvalSvc *approvals.Service
 }
+
+// SetApprovalService wires per-till cashier limits; nil keeps today's behaviour.
+func (h *ReturnHandler) SetApprovalService(s *approvals.Service) { h.approvalSvc = s }
 
 func NewReturnHandler(log *zap.Logger, client *ent.Client, svc *returns.Service) *ReturnHandler {
 	return &ReturnHandler{log: log, client: client, svc: svc}
@@ -85,15 +92,17 @@ func toLineInputs(in []returnLineInput) []returns.LineInput {
 }
 
 type createReturnInput struct {
-	OutletID      string            `json:"outlet_id"`
-	ReturnType    string            `json:"return_type"`
-	Reason        string            `json:"reason"`
-	ReasonCode    string            `json:"reason_code,omitempty"`
-	RefundChannel string            `json:"refund_channel,omitempty"`
+	OutletID      string `json:"outlet_id"`
+	ReturnType    string `json:"return_type"`
+	Reason        string `json:"reason"`
+	ReasonCode    string `json:"reason_code,omitempty"`
+	RefundChannel string `json:"refund_channel,omitempty"`
 	// ReturnDate optionally backdates the return; accepts "YYYY-MM-DD" or RFC3339 (see
 	// parseFlexibleDate in hotel.go). Omitted = now, same as before this field existed.
 	ReturnDate string            `json:"return_date,omitempty"`
 	Lines      []returnLineInput `json:"lines"`
+	// ApprovalRequestID is an approved ladder request for a return above the till's limit (C32).
+	ApprovalRequestID string `json:"approval_request_id,omitempty"`
 }
 
 type approveReturnInput struct {
@@ -270,6 +279,27 @@ func (h *ReturnHandler) CreateReturn(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
 		return
+	}
+
+	// A return above the till's limit (C32) needs an approved ladder request. Managers act on
+	// their own authority; offline replays carry an Idempotency-Key and were already refunded at
+	// the till, so they pass. Off unless the tenant enables cashier limits.
+	if h.approvalSvc != nil && !overrideRoles[requesterRole(r)] && r.Header.Get("Idempotency-Key") == "" {
+		var total float64
+		for _, l := range input.Lines {
+			total += l.TotalPrice
+		}
+		outletID, deviceID := input.OutletID, ""
+		if o, oerr := h.client.POSOrder.Get(r.Context(), orderID); oerr == nil && o.TenantID == tid {
+			deviceID = o.DeviceID.String()
+			if outletID == "" {
+				outletID = o.OutletID.String()
+			}
+		}
+		if _, _, ok := consumeLimitApproval(w, r, h.approvalSvc, tid, outletID, deviceID,
+			tenantconfig.ActionReturn, total, 0, input.ApprovalRequestID); !ok {
+			return
+		}
 	}
 
 	requestedBy := requestUserID(r)

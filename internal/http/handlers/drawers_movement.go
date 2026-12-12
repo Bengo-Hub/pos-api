@@ -14,6 +14,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/cashdrawer"
 	"github.com/bengobox/pos-service/internal/ent/cashdrawerevent"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 )
 
 // validMovementTypes are the cash-drawer movement types subject to logging.
@@ -29,6 +30,8 @@ type drawerMovementInput struct {
 	Type   string  `json:"type"`
 	Amount float64 `json:"amount"`
 	Reason string  `json:"reason"`
+	// ApprovalRequestID is an approved ladder request for a no-sale open (C32).
+	ApprovalRequestID string `json:"approval_request_id"`
 }
 
 // RecordMovement handles POST /{tenantID}/pos/drawers/{id}/movement.
@@ -67,6 +70,15 @@ func (h *DrawerHandler) RecordMovement(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		jsonError(w, "drawer not found", http.StatusNotFound)
 		return
+	}
+
+	// A no-sale open on a till whose limits require approval needs an approved ladder request
+	// (C32). Managers act on their own authority; off unless the tenant enables limits.
+	if input.Type == "no_sale" && h.approvalSvc != nil && !overrideRoles[requesterRole(r)] {
+		if _, _, ok := consumeLimitApproval(w, r, h.approvalSvc, tid, dr.OutletID.String(), dr.DeviceID.String(),
+			tenantconfig.ActionDrawerOpen, 0, 0, input.ApprovalRequestID); !ok {
+			return
+		}
 	}
 
 	ev, err := h.client.CashDrawerEvent.Create().

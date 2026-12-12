@@ -35,6 +35,11 @@ func (IdempotencyKey) Fields() []ent.Field {
 		// Request fingerprint (method + path) — guards against accidental key reuse across endpoints.
 		field.String("endpoint").
 			Default(""),
+		// SHA-256 of the request body. A replay under the same key with a different body is refused
+		// (422) instead of answering with the first request's stored response. Empty on rows stored
+		// before the hash existed; those replay as before.
+		field.String("request_hash").
+			Default(""),
 		field.String("status").
 			Default("in_flight").
 			Comment("in_flight | completed"),

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bengobox/pos-service/internal/ent/appointment"
+	"github.com/bengobox/pos-service/internal/ent/approvalrequest"
 	"github.com/bengobox/pos-service/internal/ent/auditlog"
 	"github.com/bengobox/pos-service/internal/ent/bartab"
 	"github.com/bengobox/pos-service/internal/ent/bartabevent"
@@ -43,6 +44,8 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/mealentitlement"
 	"github.com/bengobox/pos-service/internal/ent/modifier"
 	"github.com/bengobox/pos-service/internal/ent/modifiergroup"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheet"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheetline"
 	"github.com/bengobox/pos-service/internal/ent/orderlink"
 	"github.com/bengobox/pos-service/internal/ent/ordervoidcode"
 	"github.com/bengobox/pos-service/internal/ent/outboxevent"
@@ -148,6 +151,42 @@ func init() {
 	appointmentDescID := appointmentFields[0].Descriptor()
 	// appointment.DefaultID holds the default value on creation for the id field.
 	appointment.DefaultID = appointmentDescID.Default.(func() uuid.UUID)
+	approvalrequestFields := schema.ApprovalRequest{}.Fields()
+	_ = approvalrequestFields
+	// approvalrequestDescAction is the schema descriptor for action field.
+	approvalrequestDescAction := approvalrequestFields[4].Descriptor()
+	// approvalrequest.ActionValidator is a validator for the "action" field. It is called by the builders before save.
+	approvalrequest.ActionValidator = approvalrequestDescAction.Validators[0].(func(string) error)
+	// approvalrequestDescAmount is the schema descriptor for amount field.
+	approvalrequestDescAmount := approvalrequestFields[5].Descriptor()
+	// approvalrequest.DefaultAmount holds the default value on creation for the amount field.
+	approvalrequest.DefaultAmount = approvalrequestDescAmount.Default.(float64)
+	// approvalrequestDescApprovalsPerLevel is the schema descriptor for approvals_per_level field.
+	approvalrequestDescApprovalsPerLevel := approvalrequestFields[14].Descriptor()
+	// approvalrequest.DefaultApprovalsPerLevel holds the default value on creation for the approvals_per_level field.
+	approvalrequest.DefaultApprovalsPerLevel = approvalrequestDescApprovalsPerLevel.Default.(int)
+	// approvalrequestDescCurrentLevel is the schema descriptor for current_level field.
+	approvalrequestDescCurrentLevel := approvalrequestFields[15].Descriptor()
+	// approvalrequest.DefaultCurrentLevel holds the default value on creation for the current_level field.
+	approvalrequest.DefaultCurrentLevel = approvalrequestDescCurrentLevel.Default.(int)
+	// approvalrequestDescCritical is the schema descriptor for critical field.
+	approvalrequestDescCritical := approvalrequestFields[18].Descriptor()
+	// approvalrequest.DefaultCritical holds the default value on creation for the critical field.
+	approvalrequest.DefaultCritical = approvalrequestDescCritical.Default.(bool)
+	// approvalrequestDescCreatedAt is the schema descriptor for created_at field.
+	approvalrequestDescCreatedAt := approvalrequestFields[24].Descriptor()
+	// approvalrequest.DefaultCreatedAt holds the default value on creation for the created_at field.
+	approvalrequest.DefaultCreatedAt = approvalrequestDescCreatedAt.Default.(func() time.Time)
+	// approvalrequestDescUpdatedAt is the schema descriptor for updated_at field.
+	approvalrequestDescUpdatedAt := approvalrequestFields[25].Descriptor()
+	// approvalrequest.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	approvalrequest.DefaultUpdatedAt = approvalrequestDescUpdatedAt.Default.(func() time.Time)
+	// approvalrequest.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	approvalrequest.UpdateDefaultUpdatedAt = approvalrequestDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// approvalrequestDescID is the schema descriptor for id field.
+	approvalrequestDescID := approvalrequestFields[0].Descriptor()
+	// approvalrequest.DefaultID holds the default value on creation for the id field.
+	approvalrequest.DefaultID = approvalrequestDescID.Default.(func() uuid.UUID)
 	auditlogFields := schema.AuditLog{}.Fields()
 	_ = auditlogFields
 	// auditlogDescAction is the schema descriptor for action field.
@@ -806,16 +845,20 @@ func init() {
 	idempotencykeyDescEndpoint := idempotencykeyFields[3].Descriptor()
 	// idempotencykey.DefaultEndpoint holds the default value on creation for the endpoint field.
 	idempotencykey.DefaultEndpoint = idempotencykeyDescEndpoint.Default.(string)
+	// idempotencykeyDescRequestHash is the schema descriptor for request_hash field.
+	idempotencykeyDescRequestHash := idempotencykeyFields[4].Descriptor()
+	// idempotencykey.DefaultRequestHash holds the default value on creation for the request_hash field.
+	idempotencykey.DefaultRequestHash = idempotencykeyDescRequestHash.Default.(string)
 	// idempotencykeyDescStatus is the schema descriptor for status field.
-	idempotencykeyDescStatus := idempotencykeyFields[4].Descriptor()
+	idempotencykeyDescStatus := idempotencykeyFields[5].Descriptor()
 	// idempotencykey.DefaultStatus holds the default value on creation for the status field.
 	idempotencykey.DefaultStatus = idempotencykeyDescStatus.Default.(string)
 	// idempotencykeyDescResponseCode is the schema descriptor for response_code field.
-	idempotencykeyDescResponseCode := idempotencykeyFields[5].Descriptor()
+	idempotencykeyDescResponseCode := idempotencykeyFields[6].Descriptor()
 	// idempotencykey.DefaultResponseCode holds the default value on creation for the response_code field.
 	idempotencykey.DefaultResponseCode = idempotencykeyDescResponseCode.Default.(int)
 	// idempotencykeyDescCreatedAt is the schema descriptor for created_at field.
-	idempotencykeyDescCreatedAt := idempotencykeyFields[7].Descriptor()
+	idempotencykeyDescCreatedAt := idempotencykeyFields[8].Descriptor()
 	// idempotencykey.DefaultCreatedAt holds the default value on creation for the created_at field.
 	idempotencykey.DefaultCreatedAt = idempotencykeyDescCreatedAt.Default.(func() time.Time)
 	// idempotencykeyDescID is the schema descriptor for id field.
@@ -1156,6 +1199,54 @@ func init() {
 	modifiergroupDescID := modifiergroupFields[0].Descriptor()
 	// modifiergroup.DefaultID holds the default value on creation for the id field.
 	modifiergroup.DefaultID = modifiergroupDescID.Default.(func() uuid.UUID)
+	offsystemsheetFields := schema.OffSystemSheet{}.Fields()
+	_ = offsystemsheetFields
+	// offsystemsheetDescSheetTotal is the schema descriptor for sheet_total field.
+	offsystemsheetDescSheetTotal := offsystemsheetFields[7].Descriptor()
+	// offsystemsheet.DefaultSheetTotal holds the default value on creation for the sheet_total field.
+	offsystemsheet.DefaultSheetTotal = offsystemsheetDescSheetTotal.Default.(float64)
+	// offsystemsheetDescVersion is the schema descriptor for version field.
+	offsystemsheetDescVersion := offsystemsheetFields[11].Descriptor()
+	// offsystemsheet.DefaultVersion holds the default value on creation for the version field.
+	offsystemsheet.DefaultVersion = offsystemsheetDescVersion.Default.(int)
+	// offsystemsheetDescCreatedAt is the schema descriptor for created_at field.
+	offsystemsheetDescCreatedAt := offsystemsheetFields[19].Descriptor()
+	// offsystemsheet.DefaultCreatedAt holds the default value on creation for the created_at field.
+	offsystemsheet.DefaultCreatedAt = offsystemsheetDescCreatedAt.Default.(func() time.Time)
+	// offsystemsheetDescUpdatedAt is the schema descriptor for updated_at field.
+	offsystemsheetDescUpdatedAt := offsystemsheetFields[20].Descriptor()
+	// offsystemsheet.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	offsystemsheet.DefaultUpdatedAt = offsystemsheetDescUpdatedAt.Default.(func() time.Time)
+	// offsystemsheet.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	offsystemsheet.UpdateDefaultUpdatedAt = offsystemsheetDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// offsystemsheetDescID is the schema descriptor for id field.
+	offsystemsheetDescID := offsystemsheetFields[0].Descriptor()
+	// offsystemsheet.DefaultID holds the default value on creation for the id field.
+	offsystemsheet.DefaultID = offsystemsheetDescID.Default.(func() uuid.UUID)
+	offsystemsheetlineFields := schema.OffSystemSheetLine{}.Fields()
+	_ = offsystemsheetlineFields
+	// offsystemsheetlineDescReceiptNumber is the schema descriptor for receipt_number field.
+	offsystemsheetlineDescReceiptNumber := offsystemsheetlineFields[3].Descriptor()
+	// offsystemsheetline.ReceiptNumberValidator is a validator for the "receipt_number" field. It is called by the builders before save.
+	offsystemsheetline.ReceiptNumberValidator = offsystemsheetlineDescReceiptNumber.Validators[0].(func(string) error)
+	// offsystemsheetlineDescAmount is the schema descriptor for amount field.
+	offsystemsheetlineDescAmount := offsystemsheetlineFields[6].Descriptor()
+	// offsystemsheetline.DefaultAmount holds the default value on creation for the amount field.
+	offsystemsheetline.DefaultAmount = offsystemsheetlineDescAmount.Default.(float64)
+	// offsystemsheetlineDescCreatedAt is the schema descriptor for created_at field.
+	offsystemsheetlineDescCreatedAt := offsystemsheetlineFields[13].Descriptor()
+	// offsystemsheetline.DefaultCreatedAt holds the default value on creation for the created_at field.
+	offsystemsheetline.DefaultCreatedAt = offsystemsheetlineDescCreatedAt.Default.(func() time.Time)
+	// offsystemsheetlineDescUpdatedAt is the schema descriptor for updated_at field.
+	offsystemsheetlineDescUpdatedAt := offsystemsheetlineFields[14].Descriptor()
+	// offsystemsheetline.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	offsystemsheetline.DefaultUpdatedAt = offsystemsheetlineDescUpdatedAt.Default.(func() time.Time)
+	// offsystemsheetline.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	offsystemsheetline.UpdateDefaultUpdatedAt = offsystemsheetlineDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// offsystemsheetlineDescID is the schema descriptor for id field.
+	offsystemsheetlineDescID := offsystemsheetlineFields[0].Descriptor()
+	// offsystemsheetline.DefaultID holds the default value on creation for the id field.
+	offsystemsheetline.DefaultID = offsystemsheetlineDescID.Default.(func() uuid.UUID)
 	orderlinkFields := schema.OrderLink{}.Fields()
 	_ = orderlinkFields
 	// orderlinkDescExternalOrderID is the schema descriptor for external_order_id field.

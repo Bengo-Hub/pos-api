@@ -71,6 +71,20 @@ func (_u *IdempotencyKeyUpdate) SetNillableEndpoint(v *string) *IdempotencyKeyUp
 	return _u
 }
 
+// SetRequestHash sets the "request_hash" field.
+func (_u *IdempotencyKeyUpdate) SetRequestHash(v string) *IdempotencyKeyUpdate {
+	_u.mutation.SetRequestHash(v)
+	return _u
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_u *IdempotencyKeyUpdate) SetNillableRequestHash(v *string) *IdempotencyKeyUpdate {
+	if v != nil {
+		_u.SetRequestHash(*v)
+	}
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *IdempotencyKeyUpdate) SetStatus(v string) *IdempotencyKeyUpdate {
 	_u.mutation.SetStatus(v)
@@ -195,6 +209,9 @@ func (_u *IdempotencyKeyUpdate) sqlSave(ctx context.Context) (_node int, err err
 	if value, ok := _u.mutation.Endpoint(); ok {
 		_spec.SetField(idempotencykey.FieldEndpoint, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.RequestHash(); ok {
+		_spec.SetField(idempotencykey.FieldRequestHash, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(idempotencykey.FieldStatus, field.TypeString, value)
 	}
@@ -271,6 +288,20 @@ func (_u *IdempotencyKeyUpdateOne) SetEndpoint(v string) *IdempotencyKeyUpdateOn
 func (_u *IdempotencyKeyUpdateOne) SetNillableEndpoint(v *string) *IdempotencyKeyUpdateOne {
 	if v != nil {
 		_u.SetEndpoint(*v)
+	}
+	return _u
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (_u *IdempotencyKeyUpdateOne) SetRequestHash(v string) *IdempotencyKeyUpdateOne {
+	_u.mutation.SetRequestHash(v)
+	return _u
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_u *IdempotencyKeyUpdateOne) SetNillableRequestHash(v *string) *IdempotencyKeyUpdateOne {
+	if v != nil {
+		_u.SetRequestHash(*v)
 	}
 	return _u
 }
@@ -428,6 +459,9 @@ func (_u *IdempotencyKeyUpdateOne) sqlSave(ctx context.Context) (_node *Idempote
 	}
 	if value, ok := _u.mutation.Endpoint(); ok {
 		_spec.SetField(idempotencykey.FieldEndpoint, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.RequestHash(); ok {
+		_spec.SetField(idempotencykey.FieldRequestHash, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(idempotencykey.FieldStatus, field.TypeString, value)

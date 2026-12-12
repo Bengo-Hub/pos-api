@@ -28,11 +28,13 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/promotionredemption"
 	"github.com/bengobox/pos-service/internal/ent/tender"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
+	"github.com/bengobox/pos-service/internal/modules/approvals"
 	"github.com/bengobox/pos-service/internal/modules/inventory"
 	"github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/payments"
 	"github.com/bengobox/pos-service/internal/modules/promotions"
 	"github.com/bengobox/pos-service/internal/modules/tableseat"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	"github.com/bengobox/pos-service/internal/modules/treasury"
 	"github.com/bengobox/pos-service/internal/platform/subscriptions"
 )
@@ -44,6 +46,8 @@ type POSOrderHandler struct {
 	orderSvc   *orders.Service
 	subsClient *subscriptions.Client
 	auditSvc   *audit.Service
+	// approvalSvc enforces per-till cashier limits through the approval ladder (C32). Optional.
+	approvalSvc *approvals.Service
 	// rbac backs the per-cashier visibility scoping (pos.orders.view_own) on order reads.
 	rbac outletmw.PermissionChecker
 	// terminalSecret verifies manager-PIN step-up approval tokens for sensitive actions.
@@ -105,6 +109,10 @@ func (h *POSOrderHandler) rc() *ent.Client {
 
 // SetAuditService wires the centralized audit trail for void/line-removal events.
 func (h *POSOrderHandler) SetAuditService(a *audit.Service) { h.auditSvc = a }
+
+// SetApprovalService wires per-till cashier limits and the approval ladder (C32). Nil keeps
+// today's behaviour.
+func (h *POSOrderHandler) SetApprovalService(s *approvals.Service) { h.approvalSvc = s }
 
 // SetInventoryClient wires the inventory S2S client used to propagate order-line price
 // corrections to the catalog (EditOrderLine's update_catalog_price option).
@@ -282,7 +290,9 @@ type createOrderInput struct {
 	Charges        map[string]float64 `json:"charges,omitempty"`          // manager quick-edit: additional costs (packaging/service/shipping)
 	ApprovalToken  string             `json:"approval_token,omitempty"`   // manager step-up token for an over-limit discount / order adjustment
 	ApprovalCode   string             `json:"approval_code,omitempty"`    // manager-generated one-time code (alternative to a live step-up token)
-	Source         string             `json:"source,omitempty"`           // "pos_terminal" (default) | "back_office" (Add Sale flow)
+	// ApprovalRequestID is an approved ladder request (C32) for a discount above the till's limit.
+	ApprovalRequestID string `json:"approval_request_id,omitempty"`
+	Source            string `json:"source,omitempty"` // "pos_terminal" (default) | "back_office" (Add Sale flow)
 	// BusinessDate lets admin/manager backdate a sale at entry ("YYYY-MM-DD"). Requires
 	// pos.orders.manage — CreateOrder rejects the whole request (403) if a caller without that
 	// permission supplies a non-empty value, rather than silently dropping their explicit input.
@@ -1083,6 +1093,38 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			callerIsManager = claims.IsPlatformOwner || hasOverrideRole(claims.Roles)
 		}
 	}
+	// A sale rung up offline already happened: the goods left and the money was taken. When its
+	// replay fails a late check (an expired approval, a used-up promotion) it is accepted and
+	// flagged for a manager's review instead of dead-lettering at the till (C13 item 4).
+	offlineReplay := isOfflineReplay(input)
+	var reviewFlags []offlineReviewFlag
+
+	// Per-till discount ceiling (C32), on top of the outlet's own limit. An approved ladder
+	// request also satisfies the outlet's discount gate below. Off unless the tenant enables it.
+	limitApprover, limitApproved := uuid.Nil, false
+	if input.DiscountAmount > 0 && !callerIsManager && h.approvalSvc != nil {
+		var sub float64
+		for _, l := range input.Lines {
+			sub += l.TotalPrice
+		}
+		pct := 0.0
+		if sub > 0 {
+			pct = input.DiscountAmount / sub * 100
+		}
+		if offlineReplay {
+			limits := h.approvalSvc.Limits(r.Context(), tid)
+			if over, why := limits.Exceeds(outletID.String(), deviceID.String(), tenantconfig.ActionDiscount, input.DiscountAmount, pct); over {
+				reviewFlags = append(reviewFlags, offlineReviewFlag{Check: "cashier_limit.discount", Reason: why})
+			}
+		} else {
+			who, gated, ok := consumeLimitApproval(w, r, h.approvalSvc, tid, outletID.String(), deviceID.String(),
+				tenantconfig.ActionDiscount, input.DiscountAmount, pct, input.ApprovalRequestID)
+			if !ok {
+				return
+			}
+			limitApprover, limitApproved = who, gated
+		}
+	}
 
 	// Manual-discount gate: a discount above max_discount_percent OR above the absolute
 	// max_discount_amount (when configured) requires a manager step-up; over-limit
@@ -1105,14 +1147,15 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			if !valid && input.ApprovalCode != "" {
 				approverID, valid = redeemActionApprovalCode(r.Context(), h.client, h.log, tid, outletID, "order.discount_override", input.ApprovalCode)
 			}
-			if !valid {
-				respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-					"error":             "manager approval required: discount exceeds the allowed limit",
-					"approval_required": true, "action": "order.discount_override",
-				})
-				return
+			if !valid && limitApproved {
+				approverID, valid = limitApprover, true
 			}
-			if h.auditSvc != nil {
+			if !valid {
+				if !rejectOrFlag(w, offlineReplay, &reviewFlags, "order.discount_override",
+					"manager approval required: discount exceeds the allowed limit") {
+					return
+				}
+			} else if h.auditSvc != nil {
 				oid := outletID
 				amt := input.DiscountAmount
 				h.auditSvc.Record(r.Context(), audit.Entry{
@@ -1150,13 +1193,11 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			approverID, valid = redeemActionApprovalCode(r.Context(), h.client, h.log, tid, outletID, "order.adjustment", input.ApprovalCode)
 		}
 		if !valid {
-			respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":             "manager approval required: order tax / additional charges are a manager adjustment",
-				"approval_required": true, "action": "order.adjustment",
-			})
-			return
-		}
-		if h.auditSvc != nil {
+			if !rejectOrFlag(w, offlineReplay, &reviewFlags, "order.adjustment",
+				"manager approval required: order tax / additional charges are a manager adjustment") {
+				return
+			}
+		} else if h.auditSvc != nil {
 			oid := outletID
 			amt := input.OrderTaxAmount + chargesSum
 			h.auditSvc.Record(r.Context(), audit.Entry{
@@ -1211,13 +1252,11 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 				approverID, valid = redeemActionApprovalCode(r.Context(), h.client, h.log, tid, outletID, "price.override", input.ApprovalCode)
 			}
 			if !valid {
-				respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-					"error":             "manager approval required: selling below the preset price needs a manager",
-					"approval_required": true, "action": "price.override",
-				})
-				return
-			}
-			if h.auditSvc != nil {
+				if !rejectOrFlag(w, offlineReplay, &reviewFlags, "price.override",
+					"manager approval required: selling below the preset price needs a manager") {
+					return
+				}
+			} else if h.auditSvc != nil {
 				oid := outletID
 				for _, o := range overrides {
 					amt := o.orig - o.unit
@@ -1268,13 +1307,11 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 				approverID, valid = redeemActionApprovalCode(r.Context(), h.client, h.log, tid, outletID, "price.override", input.ApprovalCode)
 			}
 			if !valid {
-				respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-					"error":             "manager approval required: a line price is below the allowed minimum",
-					"approval_required": true, "action": "price.override",
-				})
-				return
-			}
-			if h.auditSvc != nil {
+				if !rejectOrFlag(w, offlineReplay, &reviewFlags, "price.override",
+					"manager approval required: a line price is below the allowed minimum") {
+					return
+				}
+			} else if h.auditSvc != nil {
 				oid := outletID
 				for _, o := range underMin {
 					price := o.price
@@ -1345,11 +1382,18 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	if promoID, perr := uuid.Parse(input.PromotionID); perr == nil && h.promoSvc != nil {
 		if rejectReason := h.reserveOrderPromotion(r.Context(), tid, promoID, input, lines); rejectReason != "" {
-			respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error": rejectReason, "code": "promotion_limit_reached",
-			})
-			return
+			if !offlineReplay {
+				respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error": rejectReason, "code": "promotion_limit_reached",
+				})
+				return
+			}
+			// The customer already got the discount offline; keep the sale as rung up and flag it.
+			reviewFlags = append(reviewFlags, offlineReviewFlag{Check: "promotion_limit_reached", Reason: rejectReason})
 		}
+	}
+	if len(reviewFlags) > 0 {
+		input.Metadata = withOfflineReview(input.Metadata, reviewFlags)
 	}
 
 	order, err := h.orderSvc.CreateOrder(r.Context(), orders.CreateOrderRequest{
@@ -1403,6 +1447,14 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.autoAssignFacilityBookingsForOrder(r.Context(), order, lines)
+	if len(reviewFlags) > 0 && h.auditSvc != nil {
+		oid := outletID
+		h.auditSvc.Record(r.Context(), audit.Entry{
+			TenantID: tid, OutletID: &oid, ActorUserID: syncUserID,
+			Action: "order.offline_review_flagged", EntityType: "pos_order", EntityID: order.ID.String(),
+			After: map[string]any{"flags": reviewFlags, "order_number": order.OrderNumber},
+		})
+	}
 	// Only when this request created the row: a replay that lost the client_reference race gets
 	// the existing order back, whose offline block carries an earlier synced_at.
 	if offlineBlock != nil {
@@ -1766,6 +1818,8 @@ func (h *POSOrderHandler) VoidOrder(w http.ResponseWriter, r *http.Request) {
 		// prepared items are consumed as wastage. DuplicateOf names the order a duplicate copied.
 		ReasonCode  string `json:"reason_code"`
 		DuplicateOf string `json:"duplicate_of"`
+		// ApprovalRequestID is an approved ladder request for a void above the till's limit (C32).
+		ApprovalRequestID string `json:"approval_request_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Reason == "" {
 		jsonError(w, "reason is required", http.StatusBadRequest)
@@ -1810,7 +1864,21 @@ func (h *POSOrderHandler) VoidOrder(w http.ResponseWriter, r *http.Request) {
 	// A cashier (not callerIsManager) MUST produce one of these — void was previously allowed to
 	// proceed with no approval at all when none was supplied.
 	var approverID *uuid.UUID
-	if input.ApprovalToken != "" && len(h.terminalSecret) > 0 {
+	// A void above the till's limit (C32) needs an approved ladder request, which also stands in
+	// for the manager approval below. Off unless the tenant enables cashier limits.
+	if !callerIsManager && h.approvalSvc != nil {
+		who, gated, ok := consumeLimitApproval(w, r, h.approvalSvc, tid, order.OutletID.String(), order.DeviceID.String(),
+			tenantconfig.ActionVoid, order.TotalAmount, 0, input.ApprovalRequestID)
+		if !ok {
+			return
+		}
+		if gated {
+			approverID = &who
+		}
+	}
+	if approverID != nil {
+		// approved through the ladder
+	} else if input.ApprovalToken != "" && len(h.terminalSecret) > 0 {
 		if aid, valid := verifyApprovalToken(input.ApprovalToken, "order.void", h.terminalSecret); valid {
 			approverID = &aid
 		} else {

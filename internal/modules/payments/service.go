@@ -189,15 +189,18 @@ type CreateIntentResult struct {
 
 // Service provides payment business logic.
 type Service struct {
-	client          *ent.Client
-	orderSvc        *orders.Service
-	treasuryClient  *treasury.Client
-	inventoryClient *inventory.Client
-	publisher       *events.Publisher
-	customers       *customers.Resolver
-	staffCredit     *staffcredit.Service
-	log             *zap.Logger
-	defaultCurrency string
+	// settleRoutedOverride replaces SettleCreditPayment in SettleRoutedC2BPayment; tests only
+	// (SQLite has no SELECT ... FOR UPDATE). Nil in production.
+	settleRoutedOverride func(ctx context.Context, req SettleCreditRequest) (*SettleCreditResult, error)
+	client               *ent.Client
+	orderSvc             *orders.Service
+	treasuryClient       *treasury.Client
+	inventoryClient      *inventory.Client
+	publisher            *events.Publisher
+	customers            *customers.Resolver
+	staffCredit          *staffcredit.Service
+	log                  *zap.Logger
+	defaultCurrency      string
 	// printQueue enqueues the final customer receipt for the on-site Local Print Agent.
 	printQueue *printing.Queue
 	// receiptLink builds the order's public receipt link for the sale event (nil: no link).
@@ -829,6 +832,12 @@ func (s *Service) recordCreditSale(ctx context.Context, order *ent.POSOrder, req
 	if req.CreditNotes != "" {
 		meta["credit_notes"] = req.CreditNotes
 	}
+	// Paybill account reference (C12): when the tenant enabled it, the receipt shows the reference
+	// and a paybill payment carrying it settles this sale automatically.
+	paybillRef, paybillCfg, paybillOn := s.paybillAccountRef(ctx, order)
+	if paybillOn {
+		meta[PaybillRefMetaKey] = paybillRef
+	}
 	if merr := s.client.POSOrder.UpdateOneID(order.ID).SetMetadata(meta).Exec(ctx); merr != nil {
 		s.log.Warn("payments: failed to stamp on-account metadata", zap.Error(merr))
 	}
@@ -876,6 +885,9 @@ func (s *Service) recordCreditSale(ctx context.Context, order *ent.POSOrder, req
 	}
 
 	s.completeOrderIfFullyPaid(ctx, order)
+	if paybillOn {
+		s.registerPaybillRoute(req.TenantSlug, order.ID, paybillRef, paybillCfg.Shortcode, "")
+	}
 	return &CreateIntentResult{IsCash: true}, nil
 }
 
@@ -1830,6 +1842,13 @@ func (s *Service) signEtimsSync(ctx context.Context, order *ent.POSOrder) {
 	// PUSH the fiscal block to the terminal so the open receipt shows the KRA TIMS details
 	// immediately, instead of the terminal polling the receipt endpoint until it lands.
 	s.pushEtimsFiscalized(order)
+}
+
+// PublishSaleFinalized posts a completed sale downstream (stock backflush, ledger, loyalty). Used
+// by off-system receipts (C11), whose sales are created through the import path but, unlike
+// historical imports, must move stock and the books on their business date.
+func (s *Service) PublishSaleFinalized(ctx context.Context, order *ent.POSOrder) {
+	s.publishSaleFinalized(ctx, order)
 }
 
 // publishSaleFinalized emits pos.sale.finalized to the NATS outbox.

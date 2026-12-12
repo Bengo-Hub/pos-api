@@ -50,6 +50,20 @@ func (_c *IdempotencyKeyCreate) SetNillableEndpoint(v *string) *IdempotencyKeyCr
 	return _c
 }
 
+// SetRequestHash sets the "request_hash" field.
+func (_c *IdempotencyKeyCreate) SetRequestHash(v string) *IdempotencyKeyCreate {
+	_c.mutation.SetRequestHash(v)
+	return _c
+}
+
+// SetNillableRequestHash sets the "request_hash" field if the given value is not nil.
+func (_c *IdempotencyKeyCreate) SetNillableRequestHash(v *string) *IdempotencyKeyCreate {
+	if v != nil {
+		_c.SetRequestHash(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *IdempotencyKeyCreate) SetStatus(v string) *IdempotencyKeyCreate {
 	_c.mutation.SetStatus(v)
@@ -157,6 +171,10 @@ func (_c *IdempotencyKeyCreate) defaults() {
 		v := idempotencykey.DefaultEndpoint
 		_c.mutation.SetEndpoint(v)
 	}
+	if _, ok := _c.mutation.RequestHash(); !ok {
+		v := idempotencykey.DefaultRequestHash
+		_c.mutation.SetRequestHash(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := idempotencykey.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -190,6 +208,9 @@ func (_c *IdempotencyKeyCreate) check() error {
 	}
 	if _, ok := _c.mutation.Endpoint(); !ok {
 		return &ValidationError{Name: "endpoint", err: errors.New(`ent: missing required field "IdempotencyKey.endpoint"`)}
+	}
+	if _, ok := _c.mutation.RequestHash(); !ok {
+		return &ValidationError{Name: "request_hash", err: errors.New(`ent: missing required field "IdempotencyKey.request_hash"`)}
 	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "IdempotencyKey.status"`)}
@@ -250,6 +271,10 @@ func (_c *IdempotencyKeyCreate) createSpec() (*IdempotencyKey, *sqlgraph.CreateS
 	if value, ok := _c.mutation.Endpoint(); ok {
 		_spec.SetField(idempotencykey.FieldEndpoint, field.TypeString, value)
 		_node.Endpoint = value
+	}
+	if value, ok := _c.mutation.RequestHash(); ok {
+		_spec.SetField(idempotencykey.FieldRequestHash, field.TypeString, value)
+		_node.RequestHash = value
 	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(idempotencykey.FieldStatus, field.TypeString, value)
@@ -356,6 +381,18 @@ func (u *IdempotencyKeyUpsert) SetEndpoint(v string) *IdempotencyKeyUpsert {
 // UpdateEndpoint sets the "endpoint" field to the value that was provided on create.
 func (u *IdempotencyKeyUpsert) UpdateEndpoint() *IdempotencyKeyUpsert {
 	u.SetExcluded(idempotencykey.FieldEndpoint)
+	return u
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (u *IdempotencyKeyUpsert) SetRequestHash(v string) *IdempotencyKeyUpsert {
+	u.Set(idempotencykey.FieldRequestHash, v)
+	return u
+}
+
+// UpdateRequestHash sets the "request_hash" field to the value that was provided on create.
+func (u *IdempotencyKeyUpsert) UpdateRequestHash() *IdempotencyKeyUpsert {
+	u.SetExcluded(idempotencykey.FieldRequestHash)
 	return u
 }
 
@@ -509,6 +546,20 @@ func (u *IdempotencyKeyUpsertOne) SetEndpoint(v string) *IdempotencyKeyUpsertOne
 func (u *IdempotencyKeyUpsertOne) UpdateEndpoint() *IdempotencyKeyUpsertOne {
 	return u.Update(func(s *IdempotencyKeyUpsert) {
 		s.UpdateEndpoint()
+	})
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (u *IdempotencyKeyUpsertOne) SetRequestHash(v string) *IdempotencyKeyUpsertOne {
+	return u.Update(func(s *IdempotencyKeyUpsert) {
+		s.SetRequestHash(v)
+	})
+}
+
+// UpdateRequestHash sets the "request_hash" field to the value that was provided on create.
+func (u *IdempotencyKeyUpsertOne) UpdateRequestHash() *IdempotencyKeyUpsertOne {
+	return u.Update(func(s *IdempotencyKeyUpsert) {
+		s.UpdateRequestHash()
 	})
 }
 
@@ -839,6 +890,20 @@ func (u *IdempotencyKeyUpsertBulk) SetEndpoint(v string) *IdempotencyKeyUpsertBu
 func (u *IdempotencyKeyUpsertBulk) UpdateEndpoint() *IdempotencyKeyUpsertBulk {
 	return u.Update(func(s *IdempotencyKeyUpsert) {
 		s.UpdateEndpoint()
+	})
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (u *IdempotencyKeyUpsertBulk) SetRequestHash(v string) *IdempotencyKeyUpsertBulk {
+	return u.Update(func(s *IdempotencyKeyUpsert) {
+		s.SetRequestHash(v)
+	})
+}
+
+// UpdateRequestHash sets the "request_hash" field to the value that was provided on create.
+func (u *IdempotencyKeyUpsertBulk) UpdateRequestHash() *IdempotencyKeyUpsertBulk {
+	return u.Update(func(s *IdempotencyKeyUpsert) {
+		s.UpdateRequestHash()
 	})
 }
 

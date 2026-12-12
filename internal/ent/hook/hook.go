@@ -21,6 +21,18 @@ func (f AppointmentFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value,
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.AppointmentMutation", m)
 }
 
+// The ApprovalRequestFunc type is an adapter to allow the use of ordinary
+// function as ApprovalRequest mutator.
+type ApprovalRequestFunc func(context.Context, *ent.ApprovalRequestMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ApprovalRequestFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ApprovalRequestMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ApprovalRequestMutation", m)
+}
+
 // The AuditLogFunc type is an adapter to allow the use of ordinary
 // function as AuditLog mutator.
 type AuditLogFunc func(context.Context, *ent.AuditLogMutation) (ent.Value, error)
@@ -487,6 +499,30 @@ func (f ModifierGroupFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Valu
 		return f(ctx, mv)
 	}
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ModifierGroupMutation", m)
+}
+
+// The OffSystemSheetFunc type is an adapter to allow the use of ordinary
+// function as OffSystemSheet mutator.
+type OffSystemSheetFunc func(context.Context, *ent.OffSystemSheetMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OffSystemSheetFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.OffSystemSheetMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.OffSystemSheetMutation", m)
+}
+
+// The OffSystemSheetLineFunc type is an adapter to allow the use of ordinary
+// function as OffSystemSheetLine mutator.
+type OffSystemSheetLineFunc func(context.Context, *ent.OffSystemSheetLineMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OffSystemSheetLineFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.OffSystemSheetLineMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.OffSystemSheetLineMutation", m)
 }
 
 // The OrderLinkFunc type is an adapter to allow the use of ordinary

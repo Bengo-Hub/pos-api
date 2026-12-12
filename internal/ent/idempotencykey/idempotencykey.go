@@ -20,6 +20,8 @@ const (
 	FieldKey = "key"
 	// FieldEndpoint holds the string denoting the endpoint field in the database.
 	FieldEndpoint = "endpoint"
+	// FieldRequestHash holds the string denoting the request_hash field in the database.
+	FieldRequestHash = "request_hash"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldResponseCode holds the string denoting the response_code field in the database.
@@ -40,6 +42,7 @@ var Columns = []string{
 	FieldTenantID,
 	FieldKey,
 	FieldEndpoint,
+	FieldRequestHash,
 	FieldStatus,
 	FieldResponseCode,
 	FieldResponseBody,
@@ -62,6 +65,8 @@ var (
 	KeyValidator func(string) error
 	// DefaultEndpoint holds the default value on creation for the "endpoint" field.
 	DefaultEndpoint string
+	// DefaultRequestHash holds the default value on creation for the "request_hash" field.
+	DefaultRequestHash string
 	// DefaultStatus holds the default value on creation for the "status" field.
 	DefaultStatus string
 	// DefaultResponseCode holds the default value on creation for the "response_code" field.
@@ -93,6 +98,11 @@ func ByKey(opts ...sql.OrderTermOption) OrderOption {
 // ByEndpoint orders the results by the endpoint field.
 func ByEndpoint(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEndpoint, opts...).ToFunc()
+}
+
+// ByRequestHash orders the results by the request_hash field.
+func ByRequestHash(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequestHash, opts...).ToFunc()
 }
 
 // ByStatus orders the results by the status field.

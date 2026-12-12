@@ -3,6 +3,9 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"time"
 
@@ -69,11 +72,19 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 			// mid-request must still leave the row completed (or removed), never stuck in_flight.
 			ctx := context.WithoutCancel(r.Context())
 			endpoint := r.Method + " " + r.URL.Path
+			// Hash the body so a key reused with a different body is refused; the handler still
+			// reads the full body from the restored reader.
+			reqHash, ok := hashRequestBody(r)
+			if !ok {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "could not read request body"})
+				return
+			}
 			claim := func() error {
 				_, err := client.IdempotencyKey.Create().
 					SetTenantID(tid).
 					SetKey(key).
 					SetEndpoint(endpoint).
+					SetRequestHash(reqHash).
 					SetStatus("in_flight").
 					SetExpiresAt(time.Now().Add(idempotencyTTL)).
 					Save(ctx)
@@ -117,6 +128,14 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 					// One key must not replay another endpoint's stored response.
 					writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 						"error": "Idempotency-Key already used for a different request",
+					})
+					return
+				}
+				if existing.RequestHash != "" && existing.RequestHash != reqHash {
+					// Same key, different body: never replay another request's response.
+					writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+						"error": "Idempotency-Key already used with a different request body",
+						"code":  "idempotency_key_body_mismatch",
 					})
 					return
 				}
@@ -174,6 +193,25 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 				Save(ctx)
 		})
 	}
+}
+
+// maxHashedBody caps how much of a body is buffered for hashing; POS request bodies are small.
+const maxHashedBody = 8 << 20
+
+// hashRequestBody returns the hex SHA-256 of the body and puts the body back for the handler.
+func hashRequestBody(r *http.Request) (string, bool) {
+	if r.Body == nil || r.Body == http.NoBody {
+		sum := sha256.Sum256(nil)
+		return hex.EncodeToString(sum[:]), true
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, maxHashedBody+1))
+	_ = r.Body.Close()
+	if err != nil || len(b) > maxHashedBody {
+		return "", false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(b))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), true
 }
 
 // retryableClientStatus lists the 4xx answers that depend on state or extra input the client

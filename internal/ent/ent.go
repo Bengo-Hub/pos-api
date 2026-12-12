@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/bengobox/pos-service/internal/ent/appointment"
+	"github.com/bengobox/pos-service/internal/ent/approvalrequest"
 	"github.com/bengobox/pos-service/internal/ent/auditlog"
 	"github.com/bengobox/pos-service/internal/ent/bartab"
 	"github.com/bengobox/pos-service/internal/ent/bartabevent"
@@ -52,6 +53,8 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/mealentitlement"
 	"github.com/bengobox/pos-service/internal/ent/modifier"
 	"github.com/bengobox/pos-service/internal/ent/modifiergroup"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheet"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheetline"
 	"github.com/bengobox/pos-service/internal/ent/orderlink"
 	"github.com/bengobox/pos-service/internal/ent/ordervoidcode"
 	"github.com/bengobox/pos-service/internal/ent/outboxevent"
@@ -191,6 +194,7 @@ func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			appointment.Table:              appointment.ValidColumn,
+			approvalrequest.Table:          approvalrequest.ValidColumn,
 			auditlog.Table:                 auditlog.ValidColumn,
 			bartab.Table:                   bartab.ValidColumn,
 			bartabevent.Table:              bartabevent.ValidColumn,
@@ -230,6 +234,8 @@ func checkColumn(t, c string) error {
 			mealentitlement.Table:          mealentitlement.ValidColumn,
 			modifier.Table:                 modifier.ValidColumn,
 			modifiergroup.Table:            modifiergroup.ValidColumn,
+			offsystemsheet.Table:           offsystemsheet.ValidColumn,
+			offsystemsheetline.Table:       offsystemsheetline.ValidColumn,
 			orderlink.Table:                orderlink.ValidColumn,
 			ordervoidcode.Table:            ordervoidcode.ValidColumn,
 			outboxevent.Table:              outboxevent.ValidColumn,

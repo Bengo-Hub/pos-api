@@ -22,7 +22,9 @@ import (
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
+	"github.com/bengobox/pos-service/internal/modules/approvals"
 	"github.com/bengobox/pos-service/internal/modules/payments"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	"github.com/bengobox/pos-service/internal/modules/treasury"
 )
 
@@ -39,7 +41,12 @@ type PaymentHandler struct {
 	// mechanism (see orders.go). Optional; when nil, complimentary is rejected outright.
 	auditSvc       *audit.Service
 	terminalSecret []byte
+	// approvalSvc enforces per-till cashier limits (C32); nil keeps today's behaviour.
+	approvalSvc *approvals.Service
 }
+
+// SetApprovalService wires the approval ladder used by the per-till credit-sale limit.
+func (h *PaymentHandler) SetApprovalService(s *approvals.Service) { h.approvalSvc = s }
 
 // SetRBAC wires the RBAC checker used for in-handler permission checks whose required permission
 // depends on the request body (the credit-sale tender shares a route with cash tenders).
@@ -104,6 +111,12 @@ type createIntentInput struct {
 	// maxRoomChargeKeyLen characters; a longer key is refused with 400, never dropped. Without a
 	// key a retry is matched on order, room and amount.
 	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// ApprovalRequestID is an approved ladder request (C32) for a credit sale above the till's limit.
+	ApprovalRequestID string `json:"approvalRequestId,omitempty"`
+	// OfflineCreditCheck is the till's note on a credit sale it allowed offline against the
+	// customer's cached limit and balance (C13 item 8). Honoured only on an offline replay
+	// (offlineCollectedBy set): the order is flagged for a manager's review.
+	OfflineCreditCheck string `json:"offlineCreditCheck,omitempty"`
 }
 
 // maxRoomChargeKeyLen bounds the Charge to Room idempotency key (pos-ui sends a UUID plus the
@@ -199,6 +212,22 @@ func (h *PaymentHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Requ
 		req.RoomChargeKey = k
 	}
 
+	// Per-till cashier limit on credit sales (C32): above the till's limit the sale needs an
+	// approved ladder request. Managers act on their own authority; offline replays were already
+	// sold and pass (the order's offline review covers them). Off unless the tenant enables limits.
+	if strings.EqualFold(strings.TrimSpace(input.TenderMethod), payments.TenderOnAccount) &&
+		h.approvalSvc != nil && !overrideRoles[requesterRole(r)] && input.OfflineCollectedBy == "" {
+		outletID, deviceID := r.Header.Get("X-Outlet-ID"), ""
+		if o, oerr := h.client.POSOrder.Query().Where(posorder.ID(orderID), posorder.TenantID(tid)).
+			Select(posorder.FieldOutletID, posorder.FieldDeviceID).Only(r.Context()); oerr == nil {
+			outletID, deviceID = o.OutletID.String(), o.DeviceID.String()
+		}
+		if _, _, ok := consumeLimitApproval(w, r, h.approvalSvc, tid, outletID, deviceID,
+			tenantconfig.ActionCreditSale, input.Amount, 0, input.ApprovalRequestID); !ok {
+			return
+		}
+	}
+
 	// Complimentary (no-charge): mandatory reason + mandatory manager approval (live PIN/card
 	// step-up token, or a one-time code a manager generated remotely) — mirrors VoidOrder's dual
 	// approval path. Enforced here, in the HTTP layer, same as VoidOrder does it in orders.go.
@@ -262,6 +291,22 @@ func (h *PaymentHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Requ
 		h.log.Error("create payment intent failed", zap.Error(err))
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+
+	if note := strings.TrimSpace(input.OfflineCreditCheck); note != "" && input.OfflineCollectedBy != "" &&
+		strings.EqualFold(strings.TrimSpace(input.TenderMethod), payments.TenderOnAccount) {
+		if len(note) > 300 {
+			note = note[:300]
+		}
+		if ferr := flagExistingOrder(r, h.client, tid, orderID, offlineReviewFlag{Check: "offline_credit", Reason: note}); ferr != nil {
+			h.log.Warn("flag offline credit sale for review failed", zap.String("order_id", orderID.String()), zap.Error(ferr))
+		} else if h.auditSvc != nil {
+			h.auditSvc.Record(r.Context(), audit.Entry{
+				TenantID: tid, ActorUserID: currentUserID(r),
+				Action: "order.offline_review_flagged", EntityType: "pos_order", EntityID: orderID.String(),
+				Reason: note, Amount: &input.Amount,
+			})
+		}
 	}
 
 	w.WriteHeader(http.StatusCreated)

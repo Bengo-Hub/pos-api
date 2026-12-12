@@ -14,6 +14,8 @@ type Tx struct {
 	config
 	// Appointment is the client for interacting with the Appointment builders.
 	Appointment *AppointmentClient
+	// ApprovalRequest is the client for interacting with the ApprovalRequest builders.
+	ApprovalRequest *ApprovalRequestClient
 	// AuditLog is the client for interacting with the AuditLog builders.
 	AuditLog *AuditLogClient
 	// BarTab is the client for interacting with the BarTab builders.
@@ -92,6 +94,10 @@ type Tx struct {
 	Modifier *ModifierClient
 	// ModifierGroup is the client for interacting with the ModifierGroup builders.
 	ModifierGroup *ModifierGroupClient
+	// OffSystemSheet is the client for interacting with the OffSystemSheet builders.
+	OffSystemSheet *OffSystemSheetClient
+	// OffSystemSheetLine is the client for interacting with the OffSystemSheetLine builders.
+	OffSystemSheetLine *OffSystemSheetLineClient
 	// OrderLink is the client for interacting with the OrderLink builders.
 	OrderLink *OrderLinkClient
 	// OrderVoidCode is the client for interacting with the OrderVoidCode builders.
@@ -380,6 +386,7 @@ func (tx *Tx) Client() *Client {
 
 func (tx *Tx) init() {
 	tx.Appointment = NewAppointmentClient(tx.config)
+	tx.ApprovalRequest = NewApprovalRequestClient(tx.config)
 	tx.AuditLog = NewAuditLogClient(tx.config)
 	tx.BarTab = NewBarTabClient(tx.config)
 	tx.BarTabEvent = NewBarTabEventClient(tx.config)
@@ -419,6 +426,8 @@ func (tx *Tx) init() {
 	tx.MealEntitlement = NewMealEntitlementClient(tx.config)
 	tx.Modifier = NewModifierClient(tx.config)
 	tx.ModifierGroup = NewModifierGroupClient(tx.config)
+	tx.OffSystemSheet = NewOffSystemSheetClient(tx.config)
+	tx.OffSystemSheetLine = NewOffSystemSheetLineClient(tx.config)
 	tx.OrderLink = NewOrderLinkClient(tx.config)
 	tx.OrderVoidCode = NewOrderVoidCodeClient(tx.config)
 	tx.OutboxEvent = NewOutboxEventClient(tx.config)

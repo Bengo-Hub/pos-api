@@ -9,6 +9,9 @@ import (
 // Appointment is the predicate function for appointment builders.
 type Appointment func(*sql.Selector)
 
+// ApprovalRequest is the predicate function for approvalrequest builders.
+type ApprovalRequest func(*sql.Selector)
+
 // AuditLog is the predicate function for auditlog builders.
 type AuditLog func(*sql.Selector)
 
@@ -125,6 +128,12 @@ type Modifier func(*sql.Selector)
 
 // ModifierGroup is the predicate function for modifiergroup builders.
 type ModifierGroup func(*sql.Selector)
+
+// OffSystemSheet is the predicate function for offsystemsheet builders.
+type OffSystemSheet func(*sql.Selector)
+
+// OffSystemSheetLine is the predicate function for offsystemsheetline builders.
+type OffSystemSheetLine func(*sql.Selector)
 
 // OrderLink is the predicate function for orderlink builders.
 type OrderLink func(*sql.Selector)

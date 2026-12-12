@@ -52,6 +52,53 @@ var (
 			},
 		},
 	}
+	// ApprovalRequestsColumns holds the columns for the "approval_requests" table.
+	ApprovalRequestsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "tenant_id", Type: field.TypeUUID},
+		{Name: "outlet_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "device_id", Type: field.TypeString, Nullable: true},
+		{Name: "action", Type: field.TypeString},
+		{Name: "amount", Type: field.TypeFloat64, Default: 0},
+		{Name: "currency", Type: field.TypeString, Nullable: true},
+		{Name: "requested_by", Type: field.TypeUUID},
+		{Name: "requested_by_name", Type: field.TypeString, Nullable: true},
+		{Name: "reason", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "entity_type", Type: field.TypeString, Nullable: true},
+		{Name: "entity_id", Type: field.TypeString, Nullable: true},
+		{Name: "context", Type: field.TypeJSON, Nullable: true},
+		{Name: "levels", Type: field.TypeJSON, Nullable: true},
+		{Name: "approvals_per_level", Type: field.TypeInt, Default: 1},
+		{Name: "current_level", Type: field.TypeInt, Default: 0},
+		{Name: "approvals", Type: field.TypeJSON, Nullable: true},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"pending", "approved", "declined", "cancelled", "expired", "consumed"}, Default: "pending"},
+		{Name: "critical", Type: field.TypeBool, Default: false},
+		{Name: "decided_by", Type: field.TypeUUID, Nullable: true},
+		{Name: "decline_reason", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "consumed_at", Type: field.TypeTime, Nullable: true},
+		{Name: "expires_at", Type: field.TypeTime},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// ApprovalRequestsTable holds the schema information for the "approval_requests" table.
+	ApprovalRequestsTable = &schema.Table{
+		Name:       "approval_requests",
+		Columns:    ApprovalRequestsColumns,
+		PrimaryKey: []*schema.Column{ApprovalRequestsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "approvalrequest_tenant_id_status_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{ApprovalRequestsColumns[1], ApprovalRequestsColumns[17], ApprovalRequestsColumns[24]},
+			},
+			{
+				Name:    "approvalrequest_tenant_id_requested_by",
+				Unique:  false,
+				Columns: []*schema.Column{ApprovalRequestsColumns[1], ApprovalRequestsColumns[7]},
+			},
+		},
+	}
 	// AuditLogsColumns holds the columns for the "audit_logs" table.
 	AuditLogsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeUUID},
@@ -741,6 +788,7 @@ var (
 		{Name: "tenant_id", Type: field.TypeUUID},
 		{Name: "key", Type: field.TypeString},
 		{Name: "endpoint", Type: field.TypeString, Default: ""},
+		{Name: "request_hash", Type: field.TypeString, Default: ""},
 		{Name: "status", Type: field.TypeString, Default: "in_flight"},
 		{Name: "response_code", Type: field.TypeInt, Default: 0},
 		{Name: "response_body", Type: field.TypeBytes, Nullable: true},
@@ -761,7 +809,7 @@ var (
 			{
 				Name:    "idempotencykey_expires_at",
 				Unique:  false,
-				Columns: []*schema.Column{IdempotencyKeysColumns[8]},
+				Columns: []*schema.Column{IdempotencyKeysColumns[9]},
 			},
 		},
 	}
@@ -1292,6 +1340,92 @@ var (
 		Name:       "modifier_groups",
 		Columns:    ModifierGroupsColumns,
 		PrimaryKey: []*schema.Column{ModifierGroupsColumns[0]},
+	}
+	// OffSystemSheetsColumns holds the columns for the "off_system_sheets" table.
+	OffSystemSheetsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "tenant_id", Type: field.TypeUUID},
+		{Name: "outlet_id", Type: field.TypeUUID},
+		{Name: "business_date", Type: field.TypeTime},
+		{Name: "book_number", Type: field.TypeString, Nullable: true},
+		{Name: "series_start", Type: field.TypeInt, Nullable: true},
+		{Name: "series_end", Type: field.TypeInt, Nullable: true},
+		{Name: "sheet_total", Type: field.TypeFloat64, Default: 0},
+		{Name: "bank_total", Type: field.TypeFloat64, Nullable: true},
+		{Name: "currency", Type: field.TypeString, Nullable: true},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"draft", "submitted", "returned", "approved", "rejected"}, Default: "draft"},
+		{Name: "version", Type: field.TypeInt, Default: 0},
+		{Name: "photos", Type: field.TypeJSON, Nullable: true},
+		{Name: "note", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "reject_reason", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "created_by", Type: field.TypeUUID},
+		{Name: "decided_by", Type: field.TypeUUID, Nullable: true},
+		{Name: "decided_at", Type: field.TypeTime, Nullable: true},
+		{Name: "photos_deleted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+	}
+	// OffSystemSheetsTable holds the schema information for the "off_system_sheets" table.
+	OffSystemSheetsTable = &schema.Table{
+		Name:       "off_system_sheets",
+		Columns:    OffSystemSheetsColumns,
+		PrimaryKey: []*schema.Column{OffSystemSheetsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "offsystemsheet_tenant_id_status_business_date",
+				Unique:  false,
+				Columns: []*schema.Column{OffSystemSheetsColumns[1], OffSystemSheetsColumns[10], OffSystemSheetsColumns[3]},
+			},
+			{
+				Name:    "offsystemsheet_tenant_id_outlet_id_book_number",
+				Unique:  false,
+				Columns: []*schema.Column{OffSystemSheetsColumns[1], OffSystemSheetsColumns[2], OffSystemSheetsColumns[4]},
+			},
+		},
+	}
+	// OffSystemSheetLinesColumns holds the columns for the "off_system_sheet_lines" table.
+	OffSystemSheetLinesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "tenant_id", Type: field.TypeUUID},
+		{Name: "receipt_number", Type: field.TypeString},
+		{Name: "customer_name", Type: field.TypeString, Nullable: true},
+		{Name: "customer_phone", Type: field.TypeString, Nullable: true},
+		{Name: "amount", Type: field.TypeFloat64, Default: 0},
+		{Name: "payment_method", Type: field.TypeString, Nullable: true},
+		{Name: "payment_reference", Type: field.TypeString, Nullable: true},
+		{Name: "items", Type: field.TypeJSON, Nullable: true},
+		{Name: "flags", Type: field.TypeJSON, Nullable: true},
+		{Name: "posted_order_number", Type: field.TypeString, Nullable: true},
+		{Name: "posted_order_id", Type: field.TypeUUID, Nullable: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "sheet_id", Type: field.TypeUUID},
+	}
+	// OffSystemSheetLinesTable holds the schema information for the "off_system_sheet_lines" table.
+	OffSystemSheetLinesTable = &schema.Table{
+		Name:       "off_system_sheet_lines",
+		Columns:    OffSystemSheetLinesColumns,
+		PrimaryKey: []*schema.Column{OffSystemSheetLinesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "off_system_sheet_lines_off_system_sheets_lines",
+				Columns:    []*schema.Column{OffSystemSheetLinesColumns[14]},
+				RefColumns: []*schema.Column{OffSystemSheetsColumns[0]},
+				OnDelete:   schema.NoAction,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "offsystemsheetline_tenant_id_receipt_number",
+				Unique:  false,
+				Columns: []*schema.Column{OffSystemSheetLinesColumns[1], OffSystemSheetLinesColumns[2]},
+			},
+			{
+				Name:    "offsystemsheetline_sheet_id",
+				Unique:  false,
+				Columns: []*schema.Column{OffSystemSheetLinesColumns[14]},
+			},
+		},
 	}
 	// OrderLinksColumns holds the columns for the "order_links" table.
 	OrderLinksColumns = []*schema.Column{
@@ -4207,6 +4341,7 @@ var (
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		AppointmentsTable,
+		ApprovalRequestsTable,
 		AuditLogsTable,
 		BarTabsTable,
 		BarTabEventsTable,
@@ -4246,6 +4381,8 @@ var (
 		MealEntitlementsTable,
 		ModifiersTable,
 		ModifierGroupsTable,
+		OffSystemSheetsTable,
+		OffSystemSheetLinesTable,
 		OrderLinksTable,
 		OrderVoidCodesTable,
 		OutboxEventsTable,
@@ -4336,6 +4473,7 @@ func init() {
 	KdsTicketsTable.ForeignKeys[0].RefTable = KdsStationsTable
 	MealEntitlementsTable.ForeignKeys[0].RefTable = EventBookingsTable
 	ModifiersTable.ForeignKeys[0].RefTable = ModifierGroupsTable
+	OffSystemSheetLinesTable.ForeignKeys[0].RefTable = OffSystemSheetsTable
 	OutletsTable.ForeignKeys[0].RefTable = TenantsTable
 	OutletSettingsTable.ForeignKeys[0].RefTable = OutletsTable
 	PosDevicesTable.ForeignKeys[0].RefTable = OutletsTable

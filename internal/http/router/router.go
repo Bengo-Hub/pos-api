@@ -92,6 +92,9 @@ func New(
 	maintenanceWindow *handlers.MaintenanceWindowHandler,
 	tenantExport http.Handler,
 	loyaltyMerge *handlers.LoyaltyMergeHandler,
+	// posRoutes register further routes on the tenant's /pos group (approvals, tenant settings,
+	// off-system receipts), so new handlers need no new positional parameter here.
+	posRoutes ...func(pos chi.Router),
 ) http.Handler {
 	r := chi.NewRouter()
 
@@ -103,7 +106,8 @@ func New(
 	// 401 / timeout response still carries Access-Control-Allow-* headers — otherwise the browser
 	// masks the real status as an opaque CORS error. TrustedRealIP stays above so the limiter keys on
 	// the true client IP. go-chi/cors also short-circuits OPTIONS preflight here, before rate limiting.
-	r.Use(httpware.CORS(httpware.StandardCORS(allowedOrigins, clientinfo.HeaderClientID, clientinfo.HeaderDeviceName)))
+	// X-Approval-Request-ID carries an approved cashier-limit request (C32) on the retried action.
+	r.Use(httpware.CORS(httpware.StandardCORS(allowedOrigins, clientinfo.HeaderClientID, clientinfo.HeaderDeviceName, "X-Approval-Request-ID")))
 	// Which browser/device sent the request (client id, device name, user agent, IP). Below
 	// TrustedRealIP so the IP is the real client; audit.TrailHook stamps it onto created rows.
 	r.Use(clientinfo.Middleware)
@@ -403,6 +407,11 @@ func New(
 					if screensaverMedia != nil {
 						screensaverMedia.RegisterRoutes(pos)
 					}
+					for _, register := range posRoutes {
+						if register != nil {
+							register(pos)
+						}
+					}
 
 					// Orders
 					if orders != nil {
@@ -424,6 +433,11 @@ func New(
 						pos.With(orderRead, orderReadNoProfit).Get("/orders/summary", orders.OrdersSummary)
 						pos.With(orderWrite).Post("/orders", orders.CreateOrder)
 						pos.With(orderRead, orderReadNoProfit).Get("/orders/by-number/{orderNumber}", orders.GetOrderByNumber)
+						// Offline sales accepted with a failed late check (C13 item 4): the review queue
+						// and its audited resolution (accept with a note; voids use the normal void).
+						offlineReview := outletmw.RequireServicePermission(rbacSvc, "pos.orders.manage")
+						pos.With(offlineReview).Get("/orders/offline-review", orders.ListOfflineReview)
+						pos.With(offlineReview).Post("/orders/{orderID}/offline-review/resolve", orders.ResolveOfflineReview)
 						pos.With(orderRead, orderReadNoProfit).Get("/orders/{orderID}", orders.GetOrder)
 						// Closing / completing / cancelling an order (the bill-clear action). Gated so a
 						// principal must hold an order-write permission; a super-waiter granted
@@ -614,6 +628,7 @@ func New(
 							cat.Put("/items/{id}", catalog.UpdateCatalogItem)
 							cat.Delete("/items/{id}", catalog.DeleteCatalogItem)
 							cat.Get("/items/{id}/stock", catalog.GetItemStock)
+							cat.Get("/items/{id}/alternatives", catalog.GetItemAlternatives)
 							cat.Get("/barcode/{barcode}", catalog.BarcodeLookup)
 						})
 					}
@@ -1165,6 +1180,8 @@ func New(
 							rp.Get("/reports/shifts/{sessionID}", reports.ShiftReport)
 							rp.Get("/reports/commissions", reports.CommissionReport)
 							rp.Get("/reports/tax", reports.TaxReport)
+							// Interchangeable items sold in place of each other (C37).
+							rp.Get("/reports/substitutions", reports.Substitutions)
 							// Hyphenated (matching every other report route + the pos-ui hooks, which
 							// have always requested these two exact paths) — NOT the nested
 							// "/sales/by-hour" form these two used to register under, which the

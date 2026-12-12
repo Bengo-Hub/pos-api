@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/bengobox/pos-service/internal/ent/appointment"
+	"github.com/bengobox/pos-service/internal/ent/approvalrequest"
 	"github.com/bengobox/pos-service/internal/ent/auditlog"
 	"github.com/bengobox/pos-service/internal/ent/bartab"
 	"github.com/bengobox/pos-service/internal/ent/bartabevent"
@@ -50,6 +51,8 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/mealentitlement"
 	"github.com/bengobox/pos-service/internal/ent/modifier"
 	"github.com/bengobox/pos-service/internal/ent/modifiergroup"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheet"
+	"github.com/bengobox/pos-service/internal/ent/offsystemsheetline"
 	"github.com/bengobox/pos-service/internal/ent/orderlink"
 	"github.com/bengobox/pos-service/internal/ent/ordervoidcode"
 	"github.com/bengobox/pos-service/internal/ent/outboxevent"
@@ -144,6 +147,7 @@ const (
 
 	// Node types.
 	TypeAppointment              = "Appointment"
+	TypeApprovalRequest          = "ApprovalRequest"
 	TypeAuditLog                 = "AuditLog"
 	TypeBarTab                   = "BarTab"
 	TypeBarTabEvent              = "BarTabEvent"
@@ -183,6 +187,8 @@ const (
 	TypeMealEntitlement          = "MealEntitlement"
 	TypeModifier                 = "Modifier"
 	TypeModifierGroup            = "ModifierGroup"
+	TypeOffSystemSheet           = "OffSystemSheet"
+	TypeOffSystemSheetLine       = "OffSystemSheetLine"
 	TypeOrderLink                = "OrderLink"
 	TypeOrderVoidCode            = "OrderVoidCode"
 	TypeOutboxEvent              = "OutboxEvent"
@@ -1539,6 +1545,2039 @@ func (m *AppointmentMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *AppointmentMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown Appointment edge %s", name)
+}
+
+// ApprovalRequestMutation represents an operation that mutates the ApprovalRequest nodes in the graph.
+type ApprovalRequestMutation struct {
+	config
+	op                     Op
+	typ                    string
+	id                     *uuid.UUID
+	tenant_id              *uuid.UUID
+	outlet_id              *uuid.UUID
+	device_id              *string
+	action                 *string
+	amount                 *float64
+	addamount              *float64
+	currency               *string
+	requested_by           *uuid.UUID
+	requested_by_name      *string
+	reason                 *string
+	entity_type            *string
+	entity_id              *string
+	context                *map[string]interface{}
+	levels                 *[]string
+	appendlevels           []string
+	approvals_per_level    *int
+	addapprovals_per_level *int
+	current_level          *int
+	addcurrent_level       *int
+	approvals              *[]map[string]interface{}
+	appendapprovals        []map[string]interface{}
+	status                 *approvalrequest.Status
+	critical               *bool
+	decided_by             *uuid.UUID
+	decline_reason         *string
+	decided_at             *time.Time
+	consumed_at            *time.Time
+	expires_at             *time.Time
+	created_at             *time.Time
+	updated_at             *time.Time
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*ApprovalRequest, error)
+	predicates             []predicate.ApprovalRequest
+}
+
+var _ ent.Mutation = (*ApprovalRequestMutation)(nil)
+
+// approvalrequestOption allows management of the mutation configuration using functional options.
+type approvalrequestOption func(*ApprovalRequestMutation)
+
+// newApprovalRequestMutation creates new mutation for the ApprovalRequest entity.
+func newApprovalRequestMutation(c config, op Op, opts ...approvalrequestOption) *ApprovalRequestMutation {
+	m := &ApprovalRequestMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeApprovalRequest,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withApprovalRequestID sets the ID field of the mutation.
+func withApprovalRequestID(id uuid.UUID) approvalrequestOption {
+	return func(m *ApprovalRequestMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ApprovalRequest
+		)
+		m.oldValue = func(ctx context.Context) (*ApprovalRequest, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ApprovalRequest.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withApprovalRequest sets the old ApprovalRequest of the mutation.
+func withApprovalRequest(node *ApprovalRequest) approvalrequestOption {
+	return func(m *ApprovalRequestMutation) {
+		m.oldValue = func(context.Context) (*ApprovalRequest, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ApprovalRequestMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ApprovalRequestMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of ApprovalRequest entities.
+func (m *ApprovalRequestMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ApprovalRequestMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ApprovalRequestMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ApprovalRequest.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *ApprovalRequestMutation) SetTenantID(u uuid.UUID) {
+	m.tenant_id = &u
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *ApprovalRequestMutation) TenantID() (r uuid.UUID, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldTenantID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *ApprovalRequestMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetOutletID sets the "outlet_id" field.
+func (m *ApprovalRequestMutation) SetOutletID(u uuid.UUID) {
+	m.outlet_id = &u
+}
+
+// OutletID returns the value of the "outlet_id" field in the mutation.
+func (m *ApprovalRequestMutation) OutletID() (r uuid.UUID, exists bool) {
+	v := m.outlet_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutletID returns the old "outlet_id" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldOutletID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutletID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutletID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutletID: %w", err)
+	}
+	return oldValue.OutletID, nil
+}
+
+// ClearOutletID clears the value of the "outlet_id" field.
+func (m *ApprovalRequestMutation) ClearOutletID() {
+	m.outlet_id = nil
+	m.clearedFields[approvalrequest.FieldOutletID] = struct{}{}
+}
+
+// OutletIDCleared returns if the "outlet_id" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) OutletIDCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldOutletID]
+	return ok
+}
+
+// ResetOutletID resets all changes to the "outlet_id" field.
+func (m *ApprovalRequestMutation) ResetOutletID() {
+	m.outlet_id = nil
+	delete(m.clearedFields, approvalrequest.FieldOutletID)
+}
+
+// SetDeviceID sets the "device_id" field.
+func (m *ApprovalRequestMutation) SetDeviceID(s string) {
+	m.device_id = &s
+}
+
+// DeviceID returns the value of the "device_id" field in the mutation.
+func (m *ApprovalRequestMutation) DeviceID() (r string, exists bool) {
+	v := m.device_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeviceID returns the old "device_id" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldDeviceID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeviceID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeviceID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeviceID: %w", err)
+	}
+	return oldValue.DeviceID, nil
+}
+
+// ClearDeviceID clears the value of the "device_id" field.
+func (m *ApprovalRequestMutation) ClearDeviceID() {
+	m.device_id = nil
+	m.clearedFields[approvalrequest.FieldDeviceID] = struct{}{}
+}
+
+// DeviceIDCleared returns if the "device_id" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) DeviceIDCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldDeviceID]
+	return ok
+}
+
+// ResetDeviceID resets all changes to the "device_id" field.
+func (m *ApprovalRequestMutation) ResetDeviceID() {
+	m.device_id = nil
+	delete(m.clearedFields, approvalrequest.FieldDeviceID)
+}
+
+// SetAction sets the "action" field.
+func (m *ApprovalRequestMutation) SetAction(s string) {
+	m.action = &s
+}
+
+// Action returns the value of the "action" field in the mutation.
+func (m *ApprovalRequestMutation) Action() (r string, exists bool) {
+	v := m.action
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAction returns the old "action" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldAction(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAction is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAction requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAction: %w", err)
+	}
+	return oldValue.Action, nil
+}
+
+// ResetAction resets all changes to the "action" field.
+func (m *ApprovalRequestMutation) ResetAction() {
+	m.action = nil
+}
+
+// SetAmount sets the "amount" field.
+func (m *ApprovalRequestMutation) SetAmount(f float64) {
+	m.amount = &f
+	m.addamount = nil
+}
+
+// Amount returns the value of the "amount" field in the mutation.
+func (m *ApprovalRequestMutation) Amount() (r float64, exists bool) {
+	v := m.amount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAmount returns the old "amount" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldAmount(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAmount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAmount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAmount: %w", err)
+	}
+	return oldValue.Amount, nil
+}
+
+// AddAmount adds f to the "amount" field.
+func (m *ApprovalRequestMutation) AddAmount(f float64) {
+	if m.addamount != nil {
+		*m.addamount += f
+	} else {
+		m.addamount = &f
+	}
+}
+
+// AddedAmount returns the value that was added to the "amount" field in this mutation.
+func (m *ApprovalRequestMutation) AddedAmount() (r float64, exists bool) {
+	v := m.addamount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAmount resets all changes to the "amount" field.
+func (m *ApprovalRequestMutation) ResetAmount() {
+	m.amount = nil
+	m.addamount = nil
+}
+
+// SetCurrency sets the "currency" field.
+func (m *ApprovalRequestMutation) SetCurrency(s string) {
+	m.currency = &s
+}
+
+// Currency returns the value of the "currency" field in the mutation.
+func (m *ApprovalRequestMutation) Currency() (r string, exists bool) {
+	v := m.currency
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrency returns the old "currency" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldCurrency(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrency is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrency requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrency: %w", err)
+	}
+	return oldValue.Currency, nil
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (m *ApprovalRequestMutation) ClearCurrency() {
+	m.currency = nil
+	m.clearedFields[approvalrequest.FieldCurrency] = struct{}{}
+}
+
+// CurrencyCleared returns if the "currency" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) CurrencyCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldCurrency]
+	return ok
+}
+
+// ResetCurrency resets all changes to the "currency" field.
+func (m *ApprovalRequestMutation) ResetCurrency() {
+	m.currency = nil
+	delete(m.clearedFields, approvalrequest.FieldCurrency)
+}
+
+// SetRequestedBy sets the "requested_by" field.
+func (m *ApprovalRequestMutation) SetRequestedBy(u uuid.UUID) {
+	m.requested_by = &u
+}
+
+// RequestedBy returns the value of the "requested_by" field in the mutation.
+func (m *ApprovalRequestMutation) RequestedBy() (r uuid.UUID, exists bool) {
+	v := m.requested_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestedBy returns the old "requested_by" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldRequestedBy(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestedBy: %w", err)
+	}
+	return oldValue.RequestedBy, nil
+}
+
+// ResetRequestedBy resets all changes to the "requested_by" field.
+func (m *ApprovalRequestMutation) ResetRequestedBy() {
+	m.requested_by = nil
+}
+
+// SetRequestedByName sets the "requested_by_name" field.
+func (m *ApprovalRequestMutation) SetRequestedByName(s string) {
+	m.requested_by_name = &s
+}
+
+// RequestedByName returns the value of the "requested_by_name" field in the mutation.
+func (m *ApprovalRequestMutation) RequestedByName() (r string, exists bool) {
+	v := m.requested_by_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestedByName returns the old "requested_by_name" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldRequestedByName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestedByName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestedByName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestedByName: %w", err)
+	}
+	return oldValue.RequestedByName, nil
+}
+
+// ClearRequestedByName clears the value of the "requested_by_name" field.
+func (m *ApprovalRequestMutation) ClearRequestedByName() {
+	m.requested_by_name = nil
+	m.clearedFields[approvalrequest.FieldRequestedByName] = struct{}{}
+}
+
+// RequestedByNameCleared returns if the "requested_by_name" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) RequestedByNameCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldRequestedByName]
+	return ok
+}
+
+// ResetRequestedByName resets all changes to the "requested_by_name" field.
+func (m *ApprovalRequestMutation) ResetRequestedByName() {
+	m.requested_by_name = nil
+	delete(m.clearedFields, approvalrequest.FieldRequestedByName)
+}
+
+// SetReason sets the "reason" field.
+func (m *ApprovalRequestMutation) SetReason(s string) {
+	m.reason = &s
+}
+
+// Reason returns the value of the "reason" field in the mutation.
+func (m *ApprovalRequestMutation) Reason() (r string, exists bool) {
+	v := m.reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReason returns the old "reason" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReason: %w", err)
+	}
+	return oldValue.Reason, nil
+}
+
+// ClearReason clears the value of the "reason" field.
+func (m *ApprovalRequestMutation) ClearReason() {
+	m.reason = nil
+	m.clearedFields[approvalrequest.FieldReason] = struct{}{}
+}
+
+// ReasonCleared returns if the "reason" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) ReasonCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldReason]
+	return ok
+}
+
+// ResetReason resets all changes to the "reason" field.
+func (m *ApprovalRequestMutation) ResetReason() {
+	m.reason = nil
+	delete(m.clearedFields, approvalrequest.FieldReason)
+}
+
+// SetEntityType sets the "entity_type" field.
+func (m *ApprovalRequestMutation) SetEntityType(s string) {
+	m.entity_type = &s
+}
+
+// EntityType returns the value of the "entity_type" field in the mutation.
+func (m *ApprovalRequestMutation) EntityType() (r string, exists bool) {
+	v := m.entity_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityType returns the old "entity_type" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldEntityType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityType: %w", err)
+	}
+	return oldValue.EntityType, nil
+}
+
+// ClearEntityType clears the value of the "entity_type" field.
+func (m *ApprovalRequestMutation) ClearEntityType() {
+	m.entity_type = nil
+	m.clearedFields[approvalrequest.FieldEntityType] = struct{}{}
+}
+
+// EntityTypeCleared returns if the "entity_type" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) EntityTypeCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldEntityType]
+	return ok
+}
+
+// ResetEntityType resets all changes to the "entity_type" field.
+func (m *ApprovalRequestMutation) ResetEntityType() {
+	m.entity_type = nil
+	delete(m.clearedFields, approvalrequest.FieldEntityType)
+}
+
+// SetEntityID sets the "entity_id" field.
+func (m *ApprovalRequestMutation) SetEntityID(s string) {
+	m.entity_id = &s
+}
+
+// EntityID returns the value of the "entity_id" field in the mutation.
+func (m *ApprovalRequestMutation) EntityID() (r string, exists bool) {
+	v := m.entity_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEntityID returns the old "entity_id" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldEntityID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEntityID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEntityID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEntityID: %w", err)
+	}
+	return oldValue.EntityID, nil
+}
+
+// ClearEntityID clears the value of the "entity_id" field.
+func (m *ApprovalRequestMutation) ClearEntityID() {
+	m.entity_id = nil
+	m.clearedFields[approvalrequest.FieldEntityID] = struct{}{}
+}
+
+// EntityIDCleared returns if the "entity_id" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) EntityIDCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldEntityID]
+	return ok
+}
+
+// ResetEntityID resets all changes to the "entity_id" field.
+func (m *ApprovalRequestMutation) ResetEntityID() {
+	m.entity_id = nil
+	delete(m.clearedFields, approvalrequest.FieldEntityID)
+}
+
+// SetContext sets the "context" field.
+func (m *ApprovalRequestMutation) SetContext(value map[string]interface{}) {
+	m.context = &value
+}
+
+// Context returns the value of the "context" field in the mutation.
+func (m *ApprovalRequestMutation) Context() (r map[string]interface{}, exists bool) {
+	v := m.context
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContext returns the old "context" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldContext(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContext is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContext requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContext: %w", err)
+	}
+	return oldValue.Context, nil
+}
+
+// ClearContext clears the value of the "context" field.
+func (m *ApprovalRequestMutation) ClearContext() {
+	m.context = nil
+	m.clearedFields[approvalrequest.FieldContext] = struct{}{}
+}
+
+// ContextCleared returns if the "context" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) ContextCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldContext]
+	return ok
+}
+
+// ResetContext resets all changes to the "context" field.
+func (m *ApprovalRequestMutation) ResetContext() {
+	m.context = nil
+	delete(m.clearedFields, approvalrequest.FieldContext)
+}
+
+// SetLevels sets the "levels" field.
+func (m *ApprovalRequestMutation) SetLevels(s []string) {
+	m.levels = &s
+	m.appendlevels = nil
+}
+
+// Levels returns the value of the "levels" field in the mutation.
+func (m *ApprovalRequestMutation) Levels() (r []string, exists bool) {
+	v := m.levels
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldLevels returns the old "levels" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldLevels(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldLevels is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldLevels requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldLevels: %w", err)
+	}
+	return oldValue.Levels, nil
+}
+
+// AppendLevels adds s to the "levels" field.
+func (m *ApprovalRequestMutation) AppendLevels(s []string) {
+	m.appendlevels = append(m.appendlevels, s...)
+}
+
+// AppendedLevels returns the list of values that were appended to the "levels" field in this mutation.
+func (m *ApprovalRequestMutation) AppendedLevels() ([]string, bool) {
+	if len(m.appendlevels) == 0 {
+		return nil, false
+	}
+	return m.appendlevels, true
+}
+
+// ClearLevels clears the value of the "levels" field.
+func (m *ApprovalRequestMutation) ClearLevels() {
+	m.levels = nil
+	m.appendlevels = nil
+	m.clearedFields[approvalrequest.FieldLevels] = struct{}{}
+}
+
+// LevelsCleared returns if the "levels" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) LevelsCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldLevels]
+	return ok
+}
+
+// ResetLevels resets all changes to the "levels" field.
+func (m *ApprovalRequestMutation) ResetLevels() {
+	m.levels = nil
+	m.appendlevels = nil
+	delete(m.clearedFields, approvalrequest.FieldLevels)
+}
+
+// SetApprovalsPerLevel sets the "approvals_per_level" field.
+func (m *ApprovalRequestMutation) SetApprovalsPerLevel(i int) {
+	m.approvals_per_level = &i
+	m.addapprovals_per_level = nil
+}
+
+// ApprovalsPerLevel returns the value of the "approvals_per_level" field in the mutation.
+func (m *ApprovalRequestMutation) ApprovalsPerLevel() (r int, exists bool) {
+	v := m.approvals_per_level
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovalsPerLevel returns the old "approvals_per_level" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldApprovalsPerLevel(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovalsPerLevel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovalsPerLevel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovalsPerLevel: %w", err)
+	}
+	return oldValue.ApprovalsPerLevel, nil
+}
+
+// AddApprovalsPerLevel adds i to the "approvals_per_level" field.
+func (m *ApprovalRequestMutation) AddApprovalsPerLevel(i int) {
+	if m.addapprovals_per_level != nil {
+		*m.addapprovals_per_level += i
+	} else {
+		m.addapprovals_per_level = &i
+	}
+}
+
+// AddedApprovalsPerLevel returns the value that was added to the "approvals_per_level" field in this mutation.
+func (m *ApprovalRequestMutation) AddedApprovalsPerLevel() (r int, exists bool) {
+	v := m.addapprovals_per_level
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetApprovalsPerLevel resets all changes to the "approvals_per_level" field.
+func (m *ApprovalRequestMutation) ResetApprovalsPerLevel() {
+	m.approvals_per_level = nil
+	m.addapprovals_per_level = nil
+}
+
+// SetCurrentLevel sets the "current_level" field.
+func (m *ApprovalRequestMutation) SetCurrentLevel(i int) {
+	m.current_level = &i
+	m.addcurrent_level = nil
+}
+
+// CurrentLevel returns the value of the "current_level" field in the mutation.
+func (m *ApprovalRequestMutation) CurrentLevel() (r int, exists bool) {
+	v := m.current_level
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrentLevel returns the old "current_level" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldCurrentLevel(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrentLevel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrentLevel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrentLevel: %w", err)
+	}
+	return oldValue.CurrentLevel, nil
+}
+
+// AddCurrentLevel adds i to the "current_level" field.
+func (m *ApprovalRequestMutation) AddCurrentLevel(i int) {
+	if m.addcurrent_level != nil {
+		*m.addcurrent_level += i
+	} else {
+		m.addcurrent_level = &i
+	}
+}
+
+// AddedCurrentLevel returns the value that was added to the "current_level" field in this mutation.
+func (m *ApprovalRequestMutation) AddedCurrentLevel() (r int, exists bool) {
+	v := m.addcurrent_level
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetCurrentLevel resets all changes to the "current_level" field.
+func (m *ApprovalRequestMutation) ResetCurrentLevel() {
+	m.current_level = nil
+	m.addcurrent_level = nil
+}
+
+// SetApprovals sets the "approvals" field.
+func (m *ApprovalRequestMutation) SetApprovals(value []map[string]interface{}) {
+	m.approvals = &value
+	m.appendapprovals = nil
+}
+
+// Approvals returns the value of the "approvals" field in the mutation.
+func (m *ApprovalRequestMutation) Approvals() (r []map[string]interface{}, exists bool) {
+	v := m.approvals
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovals returns the old "approvals" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldApprovals(ctx context.Context) (v []map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovals is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovals requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovals: %w", err)
+	}
+	return oldValue.Approvals, nil
+}
+
+// AppendApprovals adds value to the "approvals" field.
+func (m *ApprovalRequestMutation) AppendApprovals(value []map[string]interface{}) {
+	m.appendapprovals = append(m.appendapprovals, value...)
+}
+
+// AppendedApprovals returns the list of values that were appended to the "approvals" field in this mutation.
+func (m *ApprovalRequestMutation) AppendedApprovals() ([]map[string]interface{}, bool) {
+	if len(m.appendapprovals) == 0 {
+		return nil, false
+	}
+	return m.appendapprovals, true
+}
+
+// ClearApprovals clears the value of the "approvals" field.
+func (m *ApprovalRequestMutation) ClearApprovals() {
+	m.approvals = nil
+	m.appendapprovals = nil
+	m.clearedFields[approvalrequest.FieldApprovals] = struct{}{}
+}
+
+// ApprovalsCleared returns if the "approvals" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) ApprovalsCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldApprovals]
+	return ok
+}
+
+// ResetApprovals resets all changes to the "approvals" field.
+func (m *ApprovalRequestMutation) ResetApprovals() {
+	m.approvals = nil
+	m.appendapprovals = nil
+	delete(m.clearedFields, approvalrequest.FieldApprovals)
+}
+
+// SetStatus sets the "status" field.
+func (m *ApprovalRequestMutation) SetStatus(a approvalrequest.Status) {
+	m.status = &a
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *ApprovalRequestMutation) Status() (r approvalrequest.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldStatus(ctx context.Context) (v approvalrequest.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *ApprovalRequestMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetCritical sets the "critical" field.
+func (m *ApprovalRequestMutation) SetCritical(b bool) {
+	m.critical = &b
+}
+
+// Critical returns the value of the "critical" field in the mutation.
+func (m *ApprovalRequestMutation) Critical() (r bool, exists bool) {
+	v := m.critical
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCritical returns the old "critical" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldCritical(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCritical is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCritical requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCritical: %w", err)
+	}
+	return oldValue.Critical, nil
+}
+
+// ResetCritical resets all changes to the "critical" field.
+func (m *ApprovalRequestMutation) ResetCritical() {
+	m.critical = nil
+}
+
+// SetDecidedBy sets the "decided_by" field.
+func (m *ApprovalRequestMutation) SetDecidedBy(u uuid.UUID) {
+	m.decided_by = &u
+}
+
+// DecidedBy returns the value of the "decided_by" field in the mutation.
+func (m *ApprovalRequestMutation) DecidedBy() (r uuid.UUID, exists bool) {
+	v := m.decided_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedBy returns the old "decided_by" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldDecidedBy(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedBy: %w", err)
+	}
+	return oldValue.DecidedBy, nil
+}
+
+// ClearDecidedBy clears the value of the "decided_by" field.
+func (m *ApprovalRequestMutation) ClearDecidedBy() {
+	m.decided_by = nil
+	m.clearedFields[approvalrequest.FieldDecidedBy] = struct{}{}
+}
+
+// DecidedByCleared returns if the "decided_by" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) DecidedByCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldDecidedBy]
+	return ok
+}
+
+// ResetDecidedBy resets all changes to the "decided_by" field.
+func (m *ApprovalRequestMutation) ResetDecidedBy() {
+	m.decided_by = nil
+	delete(m.clearedFields, approvalrequest.FieldDecidedBy)
+}
+
+// SetDeclineReason sets the "decline_reason" field.
+func (m *ApprovalRequestMutation) SetDeclineReason(s string) {
+	m.decline_reason = &s
+}
+
+// DeclineReason returns the value of the "decline_reason" field in the mutation.
+func (m *ApprovalRequestMutation) DeclineReason() (r string, exists bool) {
+	v := m.decline_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDeclineReason returns the old "decline_reason" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldDeclineReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDeclineReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDeclineReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDeclineReason: %w", err)
+	}
+	return oldValue.DeclineReason, nil
+}
+
+// ClearDeclineReason clears the value of the "decline_reason" field.
+func (m *ApprovalRequestMutation) ClearDeclineReason() {
+	m.decline_reason = nil
+	m.clearedFields[approvalrequest.FieldDeclineReason] = struct{}{}
+}
+
+// DeclineReasonCleared returns if the "decline_reason" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) DeclineReasonCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldDeclineReason]
+	return ok
+}
+
+// ResetDeclineReason resets all changes to the "decline_reason" field.
+func (m *ApprovalRequestMutation) ResetDeclineReason() {
+	m.decline_reason = nil
+	delete(m.clearedFields, approvalrequest.FieldDeclineReason)
+}
+
+// SetDecidedAt sets the "decided_at" field.
+func (m *ApprovalRequestMutation) SetDecidedAt(t time.Time) {
+	m.decided_at = &t
+}
+
+// DecidedAt returns the value of the "decided_at" field in the mutation.
+func (m *ApprovalRequestMutation) DecidedAt() (r time.Time, exists bool) {
+	v := m.decided_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedAt returns the old "decided_at" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldDecidedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedAt: %w", err)
+	}
+	return oldValue.DecidedAt, nil
+}
+
+// ClearDecidedAt clears the value of the "decided_at" field.
+func (m *ApprovalRequestMutation) ClearDecidedAt() {
+	m.decided_at = nil
+	m.clearedFields[approvalrequest.FieldDecidedAt] = struct{}{}
+}
+
+// DecidedAtCleared returns if the "decided_at" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) DecidedAtCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldDecidedAt]
+	return ok
+}
+
+// ResetDecidedAt resets all changes to the "decided_at" field.
+func (m *ApprovalRequestMutation) ResetDecidedAt() {
+	m.decided_at = nil
+	delete(m.clearedFields, approvalrequest.FieldDecidedAt)
+}
+
+// SetConsumedAt sets the "consumed_at" field.
+func (m *ApprovalRequestMutation) SetConsumedAt(t time.Time) {
+	m.consumed_at = &t
+}
+
+// ConsumedAt returns the value of the "consumed_at" field in the mutation.
+func (m *ApprovalRequestMutation) ConsumedAt() (r time.Time, exists bool) {
+	v := m.consumed_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldConsumedAt returns the old "consumed_at" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldConsumedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldConsumedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldConsumedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldConsumedAt: %w", err)
+	}
+	return oldValue.ConsumedAt, nil
+}
+
+// ClearConsumedAt clears the value of the "consumed_at" field.
+func (m *ApprovalRequestMutation) ClearConsumedAt() {
+	m.consumed_at = nil
+	m.clearedFields[approvalrequest.FieldConsumedAt] = struct{}{}
+}
+
+// ConsumedAtCleared returns if the "consumed_at" field was cleared in this mutation.
+func (m *ApprovalRequestMutation) ConsumedAtCleared() bool {
+	_, ok := m.clearedFields[approvalrequest.FieldConsumedAt]
+	return ok
+}
+
+// ResetConsumedAt resets all changes to the "consumed_at" field.
+func (m *ApprovalRequestMutation) ResetConsumedAt() {
+	m.consumed_at = nil
+	delete(m.clearedFields, approvalrequest.FieldConsumedAt)
+}
+
+// SetExpiresAt sets the "expires_at" field.
+func (m *ApprovalRequestMutation) SetExpiresAt(t time.Time) {
+	m.expires_at = &t
+}
+
+// ExpiresAt returns the value of the "expires_at" field in the mutation.
+func (m *ApprovalRequestMutation) ExpiresAt() (r time.Time, exists bool) {
+	v := m.expires_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldExpiresAt returns the old "expires_at" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldExpiresAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldExpiresAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldExpiresAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldExpiresAt: %w", err)
+	}
+	return oldValue.ExpiresAt, nil
+}
+
+// ResetExpiresAt resets all changes to the "expires_at" field.
+func (m *ApprovalRequestMutation) ResetExpiresAt() {
+	m.expires_at = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ApprovalRequestMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ApprovalRequestMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ApprovalRequestMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *ApprovalRequestMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *ApprovalRequestMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the ApprovalRequest entity.
+// If the ApprovalRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ApprovalRequestMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *ApprovalRequestMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// Where appends a list predicates to the ApprovalRequestMutation builder.
+func (m *ApprovalRequestMutation) Where(ps ...predicate.ApprovalRequest) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ApprovalRequestMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ApprovalRequestMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ApprovalRequest, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ApprovalRequestMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ApprovalRequestMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ApprovalRequest).
+func (m *ApprovalRequestMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ApprovalRequestMutation) Fields() []string {
+	fields := make([]string, 0, 25)
+	if m.tenant_id != nil {
+		fields = append(fields, approvalrequest.FieldTenantID)
+	}
+	if m.outlet_id != nil {
+		fields = append(fields, approvalrequest.FieldOutletID)
+	}
+	if m.device_id != nil {
+		fields = append(fields, approvalrequest.FieldDeviceID)
+	}
+	if m.action != nil {
+		fields = append(fields, approvalrequest.FieldAction)
+	}
+	if m.amount != nil {
+		fields = append(fields, approvalrequest.FieldAmount)
+	}
+	if m.currency != nil {
+		fields = append(fields, approvalrequest.FieldCurrency)
+	}
+	if m.requested_by != nil {
+		fields = append(fields, approvalrequest.FieldRequestedBy)
+	}
+	if m.requested_by_name != nil {
+		fields = append(fields, approvalrequest.FieldRequestedByName)
+	}
+	if m.reason != nil {
+		fields = append(fields, approvalrequest.FieldReason)
+	}
+	if m.entity_type != nil {
+		fields = append(fields, approvalrequest.FieldEntityType)
+	}
+	if m.entity_id != nil {
+		fields = append(fields, approvalrequest.FieldEntityID)
+	}
+	if m.context != nil {
+		fields = append(fields, approvalrequest.FieldContext)
+	}
+	if m.levels != nil {
+		fields = append(fields, approvalrequest.FieldLevels)
+	}
+	if m.approvals_per_level != nil {
+		fields = append(fields, approvalrequest.FieldApprovalsPerLevel)
+	}
+	if m.current_level != nil {
+		fields = append(fields, approvalrequest.FieldCurrentLevel)
+	}
+	if m.approvals != nil {
+		fields = append(fields, approvalrequest.FieldApprovals)
+	}
+	if m.status != nil {
+		fields = append(fields, approvalrequest.FieldStatus)
+	}
+	if m.critical != nil {
+		fields = append(fields, approvalrequest.FieldCritical)
+	}
+	if m.decided_by != nil {
+		fields = append(fields, approvalrequest.FieldDecidedBy)
+	}
+	if m.decline_reason != nil {
+		fields = append(fields, approvalrequest.FieldDeclineReason)
+	}
+	if m.decided_at != nil {
+		fields = append(fields, approvalrequest.FieldDecidedAt)
+	}
+	if m.consumed_at != nil {
+		fields = append(fields, approvalrequest.FieldConsumedAt)
+	}
+	if m.expires_at != nil {
+		fields = append(fields, approvalrequest.FieldExpiresAt)
+	}
+	if m.created_at != nil {
+		fields = append(fields, approvalrequest.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, approvalrequest.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ApprovalRequestMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case approvalrequest.FieldTenantID:
+		return m.TenantID()
+	case approvalrequest.FieldOutletID:
+		return m.OutletID()
+	case approvalrequest.FieldDeviceID:
+		return m.DeviceID()
+	case approvalrequest.FieldAction:
+		return m.Action()
+	case approvalrequest.FieldAmount:
+		return m.Amount()
+	case approvalrequest.FieldCurrency:
+		return m.Currency()
+	case approvalrequest.FieldRequestedBy:
+		return m.RequestedBy()
+	case approvalrequest.FieldRequestedByName:
+		return m.RequestedByName()
+	case approvalrequest.FieldReason:
+		return m.Reason()
+	case approvalrequest.FieldEntityType:
+		return m.EntityType()
+	case approvalrequest.FieldEntityID:
+		return m.EntityID()
+	case approvalrequest.FieldContext:
+		return m.Context()
+	case approvalrequest.FieldLevels:
+		return m.Levels()
+	case approvalrequest.FieldApprovalsPerLevel:
+		return m.ApprovalsPerLevel()
+	case approvalrequest.FieldCurrentLevel:
+		return m.CurrentLevel()
+	case approvalrequest.FieldApprovals:
+		return m.Approvals()
+	case approvalrequest.FieldStatus:
+		return m.Status()
+	case approvalrequest.FieldCritical:
+		return m.Critical()
+	case approvalrequest.FieldDecidedBy:
+		return m.DecidedBy()
+	case approvalrequest.FieldDeclineReason:
+		return m.DeclineReason()
+	case approvalrequest.FieldDecidedAt:
+		return m.DecidedAt()
+	case approvalrequest.FieldConsumedAt:
+		return m.ConsumedAt()
+	case approvalrequest.FieldExpiresAt:
+		return m.ExpiresAt()
+	case approvalrequest.FieldCreatedAt:
+		return m.CreatedAt()
+	case approvalrequest.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ApprovalRequestMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case approvalrequest.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case approvalrequest.FieldOutletID:
+		return m.OldOutletID(ctx)
+	case approvalrequest.FieldDeviceID:
+		return m.OldDeviceID(ctx)
+	case approvalrequest.FieldAction:
+		return m.OldAction(ctx)
+	case approvalrequest.FieldAmount:
+		return m.OldAmount(ctx)
+	case approvalrequest.FieldCurrency:
+		return m.OldCurrency(ctx)
+	case approvalrequest.FieldRequestedBy:
+		return m.OldRequestedBy(ctx)
+	case approvalrequest.FieldRequestedByName:
+		return m.OldRequestedByName(ctx)
+	case approvalrequest.FieldReason:
+		return m.OldReason(ctx)
+	case approvalrequest.FieldEntityType:
+		return m.OldEntityType(ctx)
+	case approvalrequest.FieldEntityID:
+		return m.OldEntityID(ctx)
+	case approvalrequest.FieldContext:
+		return m.OldContext(ctx)
+	case approvalrequest.FieldLevels:
+		return m.OldLevels(ctx)
+	case approvalrequest.FieldApprovalsPerLevel:
+		return m.OldApprovalsPerLevel(ctx)
+	case approvalrequest.FieldCurrentLevel:
+		return m.OldCurrentLevel(ctx)
+	case approvalrequest.FieldApprovals:
+		return m.OldApprovals(ctx)
+	case approvalrequest.FieldStatus:
+		return m.OldStatus(ctx)
+	case approvalrequest.FieldCritical:
+		return m.OldCritical(ctx)
+	case approvalrequest.FieldDecidedBy:
+		return m.OldDecidedBy(ctx)
+	case approvalrequest.FieldDeclineReason:
+		return m.OldDeclineReason(ctx)
+	case approvalrequest.FieldDecidedAt:
+		return m.OldDecidedAt(ctx)
+	case approvalrequest.FieldConsumedAt:
+		return m.OldConsumedAt(ctx)
+	case approvalrequest.FieldExpiresAt:
+		return m.OldExpiresAt(ctx)
+	case approvalrequest.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case approvalrequest.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown ApprovalRequest field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ApprovalRequestMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case approvalrequest.FieldTenantID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case approvalrequest.FieldOutletID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutletID(v)
+		return nil
+	case approvalrequest.FieldDeviceID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeviceID(v)
+		return nil
+	case approvalrequest.FieldAction:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAction(v)
+		return nil
+	case approvalrequest.FieldAmount:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAmount(v)
+		return nil
+	case approvalrequest.FieldCurrency:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrency(v)
+		return nil
+	case approvalrequest.FieldRequestedBy:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestedBy(v)
+		return nil
+	case approvalrequest.FieldRequestedByName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestedByName(v)
+		return nil
+	case approvalrequest.FieldReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReason(v)
+		return nil
+	case approvalrequest.FieldEntityType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityType(v)
+		return nil
+	case approvalrequest.FieldEntityID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEntityID(v)
+		return nil
+	case approvalrequest.FieldContext:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContext(v)
+		return nil
+	case approvalrequest.FieldLevels:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetLevels(v)
+		return nil
+	case approvalrequest.FieldApprovalsPerLevel:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovalsPerLevel(v)
+		return nil
+	case approvalrequest.FieldCurrentLevel:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrentLevel(v)
+		return nil
+	case approvalrequest.FieldApprovals:
+		v, ok := value.([]map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovals(v)
+		return nil
+	case approvalrequest.FieldStatus:
+		v, ok := value.(approvalrequest.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case approvalrequest.FieldCritical:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCritical(v)
+		return nil
+	case approvalrequest.FieldDecidedBy:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedBy(v)
+		return nil
+	case approvalrequest.FieldDeclineReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDeclineReason(v)
+		return nil
+	case approvalrequest.FieldDecidedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedAt(v)
+		return nil
+	case approvalrequest.FieldConsumedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetConsumedAt(v)
+		return nil
+	case approvalrequest.FieldExpiresAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetExpiresAt(v)
+		return nil
+	case approvalrequest.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case approvalrequest.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ApprovalRequest field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ApprovalRequestMutation) AddedFields() []string {
+	var fields []string
+	if m.addamount != nil {
+		fields = append(fields, approvalrequest.FieldAmount)
+	}
+	if m.addapprovals_per_level != nil {
+		fields = append(fields, approvalrequest.FieldApprovalsPerLevel)
+	}
+	if m.addcurrent_level != nil {
+		fields = append(fields, approvalrequest.FieldCurrentLevel)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ApprovalRequestMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case approvalrequest.FieldAmount:
+		return m.AddedAmount()
+	case approvalrequest.FieldApprovalsPerLevel:
+		return m.AddedApprovalsPerLevel()
+	case approvalrequest.FieldCurrentLevel:
+		return m.AddedCurrentLevel()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ApprovalRequestMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case approvalrequest.FieldAmount:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAmount(v)
+		return nil
+	case approvalrequest.FieldApprovalsPerLevel:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddApprovalsPerLevel(v)
+		return nil
+	case approvalrequest.FieldCurrentLevel:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddCurrentLevel(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ApprovalRequest numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ApprovalRequestMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(approvalrequest.FieldOutletID) {
+		fields = append(fields, approvalrequest.FieldOutletID)
+	}
+	if m.FieldCleared(approvalrequest.FieldDeviceID) {
+		fields = append(fields, approvalrequest.FieldDeviceID)
+	}
+	if m.FieldCleared(approvalrequest.FieldCurrency) {
+		fields = append(fields, approvalrequest.FieldCurrency)
+	}
+	if m.FieldCleared(approvalrequest.FieldRequestedByName) {
+		fields = append(fields, approvalrequest.FieldRequestedByName)
+	}
+	if m.FieldCleared(approvalrequest.FieldReason) {
+		fields = append(fields, approvalrequest.FieldReason)
+	}
+	if m.FieldCleared(approvalrequest.FieldEntityType) {
+		fields = append(fields, approvalrequest.FieldEntityType)
+	}
+	if m.FieldCleared(approvalrequest.FieldEntityID) {
+		fields = append(fields, approvalrequest.FieldEntityID)
+	}
+	if m.FieldCleared(approvalrequest.FieldContext) {
+		fields = append(fields, approvalrequest.FieldContext)
+	}
+	if m.FieldCleared(approvalrequest.FieldLevels) {
+		fields = append(fields, approvalrequest.FieldLevels)
+	}
+	if m.FieldCleared(approvalrequest.FieldApprovals) {
+		fields = append(fields, approvalrequest.FieldApprovals)
+	}
+	if m.FieldCleared(approvalrequest.FieldDecidedBy) {
+		fields = append(fields, approvalrequest.FieldDecidedBy)
+	}
+	if m.FieldCleared(approvalrequest.FieldDeclineReason) {
+		fields = append(fields, approvalrequest.FieldDeclineReason)
+	}
+	if m.FieldCleared(approvalrequest.FieldDecidedAt) {
+		fields = append(fields, approvalrequest.FieldDecidedAt)
+	}
+	if m.FieldCleared(approvalrequest.FieldConsumedAt) {
+		fields = append(fields, approvalrequest.FieldConsumedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ApprovalRequestMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ApprovalRequestMutation) ClearField(name string) error {
+	switch name {
+	case approvalrequest.FieldOutletID:
+		m.ClearOutletID()
+		return nil
+	case approvalrequest.FieldDeviceID:
+		m.ClearDeviceID()
+		return nil
+	case approvalrequest.FieldCurrency:
+		m.ClearCurrency()
+		return nil
+	case approvalrequest.FieldRequestedByName:
+		m.ClearRequestedByName()
+		return nil
+	case approvalrequest.FieldReason:
+		m.ClearReason()
+		return nil
+	case approvalrequest.FieldEntityType:
+		m.ClearEntityType()
+		return nil
+	case approvalrequest.FieldEntityID:
+		m.ClearEntityID()
+		return nil
+	case approvalrequest.FieldContext:
+		m.ClearContext()
+		return nil
+	case approvalrequest.FieldLevels:
+		m.ClearLevels()
+		return nil
+	case approvalrequest.FieldApprovals:
+		m.ClearApprovals()
+		return nil
+	case approvalrequest.FieldDecidedBy:
+		m.ClearDecidedBy()
+		return nil
+	case approvalrequest.FieldDeclineReason:
+		m.ClearDeclineReason()
+		return nil
+	case approvalrequest.FieldDecidedAt:
+		m.ClearDecidedAt()
+		return nil
+	case approvalrequest.FieldConsumedAt:
+		m.ClearConsumedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ApprovalRequest nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ApprovalRequestMutation) ResetField(name string) error {
+	switch name {
+	case approvalrequest.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case approvalrequest.FieldOutletID:
+		m.ResetOutletID()
+		return nil
+	case approvalrequest.FieldDeviceID:
+		m.ResetDeviceID()
+		return nil
+	case approvalrequest.FieldAction:
+		m.ResetAction()
+		return nil
+	case approvalrequest.FieldAmount:
+		m.ResetAmount()
+		return nil
+	case approvalrequest.FieldCurrency:
+		m.ResetCurrency()
+		return nil
+	case approvalrequest.FieldRequestedBy:
+		m.ResetRequestedBy()
+		return nil
+	case approvalrequest.FieldRequestedByName:
+		m.ResetRequestedByName()
+		return nil
+	case approvalrequest.FieldReason:
+		m.ResetReason()
+		return nil
+	case approvalrequest.FieldEntityType:
+		m.ResetEntityType()
+		return nil
+	case approvalrequest.FieldEntityID:
+		m.ResetEntityID()
+		return nil
+	case approvalrequest.FieldContext:
+		m.ResetContext()
+		return nil
+	case approvalrequest.FieldLevels:
+		m.ResetLevels()
+		return nil
+	case approvalrequest.FieldApprovalsPerLevel:
+		m.ResetApprovalsPerLevel()
+		return nil
+	case approvalrequest.FieldCurrentLevel:
+		m.ResetCurrentLevel()
+		return nil
+	case approvalrequest.FieldApprovals:
+		m.ResetApprovals()
+		return nil
+	case approvalrequest.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case approvalrequest.FieldCritical:
+		m.ResetCritical()
+		return nil
+	case approvalrequest.FieldDecidedBy:
+		m.ResetDecidedBy()
+		return nil
+	case approvalrequest.FieldDeclineReason:
+		m.ResetDeclineReason()
+		return nil
+	case approvalrequest.FieldDecidedAt:
+		m.ResetDecidedAt()
+		return nil
+	case approvalrequest.FieldConsumedAt:
+		m.ResetConsumedAt()
+		return nil
+	case approvalrequest.FieldExpiresAt:
+		m.ResetExpiresAt()
+		return nil
+	case approvalrequest.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case approvalrequest.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown ApprovalRequest field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ApprovalRequestMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ApprovalRequestMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ApprovalRequestMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ApprovalRequestMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ApprovalRequestMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ApprovalRequestMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ApprovalRequestMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ApprovalRequest unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ApprovalRequestMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ApprovalRequest edge %s", name)
 }
 
 // AuditLogMutation represents an operation that mutates the AuditLog nodes in the graph.
@@ -24999,6 +27038,7 @@ type IdempotencyKeyMutation struct {
 	tenant_id        *uuid.UUID
 	key              *string
 	endpoint         *string
+	request_hash     *string
 	status           *string
 	response_code    *int
 	addresponse_code *int
@@ -25221,6 +27261,42 @@ func (m *IdempotencyKeyMutation) OldEndpoint(ctx context.Context) (v string, err
 // ResetEndpoint resets all changes to the "endpoint" field.
 func (m *IdempotencyKeyMutation) ResetEndpoint() {
 	m.endpoint = nil
+}
+
+// SetRequestHash sets the "request_hash" field.
+func (m *IdempotencyKeyMutation) SetRequestHash(s string) {
+	m.request_hash = &s
+}
+
+// RequestHash returns the value of the "request_hash" field in the mutation.
+func (m *IdempotencyKeyMutation) RequestHash() (r string, exists bool) {
+	v := m.request_hash
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRequestHash returns the old "request_hash" field's value of the IdempotencyKey entity.
+// If the IdempotencyKey object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *IdempotencyKeyMutation) OldRequestHash(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRequestHash is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRequestHash requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRequestHash: %w", err)
+	}
+	return oldValue.RequestHash, nil
+}
+
+// ResetRequestHash resets all changes to the "request_hash" field.
+func (m *IdempotencyKeyMutation) ResetRequestHash() {
+	m.request_hash = nil
 }
 
 // SetStatus sets the "status" field.
@@ -25470,7 +27546,7 @@ func (m *IdempotencyKeyMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *IdempotencyKeyMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.tenant_id != nil {
 		fields = append(fields, idempotencykey.FieldTenantID)
 	}
@@ -25479,6 +27555,9 @@ func (m *IdempotencyKeyMutation) Fields() []string {
 	}
 	if m.endpoint != nil {
 		fields = append(fields, idempotencykey.FieldEndpoint)
+	}
+	if m.request_hash != nil {
+		fields = append(fields, idempotencykey.FieldRequestHash)
 	}
 	if m.status != nil {
 		fields = append(fields, idempotencykey.FieldStatus)
@@ -25509,6 +27588,8 @@ func (m *IdempotencyKeyMutation) Field(name string) (ent.Value, bool) {
 		return m.Key()
 	case idempotencykey.FieldEndpoint:
 		return m.Endpoint()
+	case idempotencykey.FieldRequestHash:
+		return m.RequestHash()
 	case idempotencykey.FieldStatus:
 		return m.Status()
 	case idempotencykey.FieldResponseCode:
@@ -25534,6 +27615,8 @@ func (m *IdempotencyKeyMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldKey(ctx)
 	case idempotencykey.FieldEndpoint:
 		return m.OldEndpoint(ctx)
+	case idempotencykey.FieldRequestHash:
+		return m.OldRequestHash(ctx)
 	case idempotencykey.FieldStatus:
 		return m.OldStatus(ctx)
 	case idempotencykey.FieldResponseCode:
@@ -25573,6 +27656,13 @@ func (m *IdempotencyKeyMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetEndpoint(v)
+		return nil
+	case idempotencykey.FieldRequestHash:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRequestHash(v)
 		return nil
 	case idempotencykey.FieldStatus:
 		v, ok := value.(string)
@@ -25690,6 +27780,9 @@ func (m *IdempotencyKeyMutation) ResetField(name string) error {
 		return nil
 	case idempotencykey.FieldEndpoint:
 		m.ResetEndpoint()
+		return nil
+	case idempotencykey.FieldRequestHash:
+		m.ResetRequestHash()
 		return nil
 	case idempotencykey.FieldStatus:
 		m.ResetStatus()
@@ -41441,6 +43534,3170 @@ func (m *ModifierGroupMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown ModifierGroup edge %s", name)
+}
+
+// OffSystemSheetMutation represents an operation that mutates the OffSystemSheet nodes in the graph.
+type OffSystemSheetMutation struct {
+	config
+	op                Op
+	typ               string
+	id                *uuid.UUID
+	tenant_id         *uuid.UUID
+	outlet_id         *uuid.UUID
+	business_date     *time.Time
+	book_number       *string
+	series_start      *int
+	addseries_start   *int
+	series_end        *int
+	addseries_end     *int
+	sheet_total       *float64
+	addsheet_total    *float64
+	bank_total        *float64
+	addbank_total     *float64
+	currency          *string
+	status            *offsystemsheet.Status
+	version           *int
+	addversion        *int
+	photos            *[]map[string]interface{}
+	appendphotos      []map[string]interface{}
+	note              *string
+	reject_reason     *string
+	created_by        *uuid.UUID
+	decided_by        *uuid.UUID
+	decided_at        *time.Time
+	photos_deleted_at *time.Time
+	created_at        *time.Time
+	updated_at        *time.Time
+	clearedFields     map[string]struct{}
+	lines             map[uuid.UUID]struct{}
+	removedlines      map[uuid.UUID]struct{}
+	clearedlines      bool
+	done              bool
+	oldValue          func(context.Context) (*OffSystemSheet, error)
+	predicates        []predicate.OffSystemSheet
+}
+
+var _ ent.Mutation = (*OffSystemSheetMutation)(nil)
+
+// offsystemsheetOption allows management of the mutation configuration using functional options.
+type offsystemsheetOption func(*OffSystemSheetMutation)
+
+// newOffSystemSheetMutation creates new mutation for the OffSystemSheet entity.
+func newOffSystemSheetMutation(c config, op Op, opts ...offsystemsheetOption) *OffSystemSheetMutation {
+	m := &OffSystemSheetMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOffSystemSheet,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOffSystemSheetID sets the ID field of the mutation.
+func withOffSystemSheetID(id uuid.UUID) offsystemsheetOption {
+	return func(m *OffSystemSheetMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OffSystemSheet
+		)
+		m.oldValue = func(ctx context.Context) (*OffSystemSheet, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OffSystemSheet.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOffSystemSheet sets the old OffSystemSheet of the mutation.
+func withOffSystemSheet(node *OffSystemSheet) offsystemsheetOption {
+	return func(m *OffSystemSheetMutation) {
+		m.oldValue = func(context.Context) (*OffSystemSheet, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OffSystemSheetMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OffSystemSheetMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OffSystemSheet entities.
+func (m *OffSystemSheetMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OffSystemSheetMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OffSystemSheetMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OffSystemSheet.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *OffSystemSheetMutation) SetTenantID(u uuid.UUID) {
+	m.tenant_id = &u
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *OffSystemSheetMutation) TenantID() (r uuid.UUID, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldTenantID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *OffSystemSheetMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetOutletID sets the "outlet_id" field.
+func (m *OffSystemSheetMutation) SetOutletID(u uuid.UUID) {
+	m.outlet_id = &u
+}
+
+// OutletID returns the value of the "outlet_id" field in the mutation.
+func (m *OffSystemSheetMutation) OutletID() (r uuid.UUID, exists bool) {
+	v := m.outlet_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldOutletID returns the old "outlet_id" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldOutletID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldOutletID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldOutletID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldOutletID: %w", err)
+	}
+	return oldValue.OutletID, nil
+}
+
+// ResetOutletID resets all changes to the "outlet_id" field.
+func (m *OffSystemSheetMutation) ResetOutletID() {
+	m.outlet_id = nil
+}
+
+// SetBusinessDate sets the "business_date" field.
+func (m *OffSystemSheetMutation) SetBusinessDate(t time.Time) {
+	m.business_date = &t
+}
+
+// BusinessDate returns the value of the "business_date" field in the mutation.
+func (m *OffSystemSheetMutation) BusinessDate() (r time.Time, exists bool) {
+	v := m.business_date
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBusinessDate returns the old "business_date" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldBusinessDate(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBusinessDate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBusinessDate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBusinessDate: %w", err)
+	}
+	return oldValue.BusinessDate, nil
+}
+
+// ResetBusinessDate resets all changes to the "business_date" field.
+func (m *OffSystemSheetMutation) ResetBusinessDate() {
+	m.business_date = nil
+}
+
+// SetBookNumber sets the "book_number" field.
+func (m *OffSystemSheetMutation) SetBookNumber(s string) {
+	m.book_number = &s
+}
+
+// BookNumber returns the value of the "book_number" field in the mutation.
+func (m *OffSystemSheetMutation) BookNumber() (r string, exists bool) {
+	v := m.book_number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBookNumber returns the old "book_number" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldBookNumber(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBookNumber is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBookNumber requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBookNumber: %w", err)
+	}
+	return oldValue.BookNumber, nil
+}
+
+// ClearBookNumber clears the value of the "book_number" field.
+func (m *OffSystemSheetMutation) ClearBookNumber() {
+	m.book_number = nil
+	m.clearedFields[offsystemsheet.FieldBookNumber] = struct{}{}
+}
+
+// BookNumberCleared returns if the "book_number" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) BookNumberCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldBookNumber]
+	return ok
+}
+
+// ResetBookNumber resets all changes to the "book_number" field.
+func (m *OffSystemSheetMutation) ResetBookNumber() {
+	m.book_number = nil
+	delete(m.clearedFields, offsystemsheet.FieldBookNumber)
+}
+
+// SetSeriesStart sets the "series_start" field.
+func (m *OffSystemSheetMutation) SetSeriesStart(i int) {
+	m.series_start = &i
+	m.addseries_start = nil
+}
+
+// SeriesStart returns the value of the "series_start" field in the mutation.
+func (m *OffSystemSheetMutation) SeriesStart() (r int, exists bool) {
+	v := m.series_start
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSeriesStart returns the old "series_start" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldSeriesStart(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSeriesStart is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSeriesStart requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSeriesStart: %w", err)
+	}
+	return oldValue.SeriesStart, nil
+}
+
+// AddSeriesStart adds i to the "series_start" field.
+func (m *OffSystemSheetMutation) AddSeriesStart(i int) {
+	if m.addseries_start != nil {
+		*m.addseries_start += i
+	} else {
+		m.addseries_start = &i
+	}
+}
+
+// AddedSeriesStart returns the value that was added to the "series_start" field in this mutation.
+func (m *OffSystemSheetMutation) AddedSeriesStart() (r int, exists bool) {
+	v := m.addseries_start
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearSeriesStart clears the value of the "series_start" field.
+func (m *OffSystemSheetMutation) ClearSeriesStart() {
+	m.series_start = nil
+	m.addseries_start = nil
+	m.clearedFields[offsystemsheet.FieldSeriesStart] = struct{}{}
+}
+
+// SeriesStartCleared returns if the "series_start" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) SeriesStartCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldSeriesStart]
+	return ok
+}
+
+// ResetSeriesStart resets all changes to the "series_start" field.
+func (m *OffSystemSheetMutation) ResetSeriesStart() {
+	m.series_start = nil
+	m.addseries_start = nil
+	delete(m.clearedFields, offsystemsheet.FieldSeriesStart)
+}
+
+// SetSeriesEnd sets the "series_end" field.
+func (m *OffSystemSheetMutation) SetSeriesEnd(i int) {
+	m.series_end = &i
+	m.addseries_end = nil
+}
+
+// SeriesEnd returns the value of the "series_end" field in the mutation.
+func (m *OffSystemSheetMutation) SeriesEnd() (r int, exists bool) {
+	v := m.series_end
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSeriesEnd returns the old "series_end" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldSeriesEnd(ctx context.Context) (v *int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSeriesEnd is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSeriesEnd requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSeriesEnd: %w", err)
+	}
+	return oldValue.SeriesEnd, nil
+}
+
+// AddSeriesEnd adds i to the "series_end" field.
+func (m *OffSystemSheetMutation) AddSeriesEnd(i int) {
+	if m.addseries_end != nil {
+		*m.addseries_end += i
+	} else {
+		m.addseries_end = &i
+	}
+}
+
+// AddedSeriesEnd returns the value that was added to the "series_end" field in this mutation.
+func (m *OffSystemSheetMutation) AddedSeriesEnd() (r int, exists bool) {
+	v := m.addseries_end
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearSeriesEnd clears the value of the "series_end" field.
+func (m *OffSystemSheetMutation) ClearSeriesEnd() {
+	m.series_end = nil
+	m.addseries_end = nil
+	m.clearedFields[offsystemsheet.FieldSeriesEnd] = struct{}{}
+}
+
+// SeriesEndCleared returns if the "series_end" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) SeriesEndCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldSeriesEnd]
+	return ok
+}
+
+// ResetSeriesEnd resets all changes to the "series_end" field.
+func (m *OffSystemSheetMutation) ResetSeriesEnd() {
+	m.series_end = nil
+	m.addseries_end = nil
+	delete(m.clearedFields, offsystemsheet.FieldSeriesEnd)
+}
+
+// SetSheetTotal sets the "sheet_total" field.
+func (m *OffSystemSheetMutation) SetSheetTotal(f float64) {
+	m.sheet_total = &f
+	m.addsheet_total = nil
+}
+
+// SheetTotal returns the value of the "sheet_total" field in the mutation.
+func (m *OffSystemSheetMutation) SheetTotal() (r float64, exists bool) {
+	v := m.sheet_total
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSheetTotal returns the old "sheet_total" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldSheetTotal(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSheetTotal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSheetTotal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSheetTotal: %w", err)
+	}
+	return oldValue.SheetTotal, nil
+}
+
+// AddSheetTotal adds f to the "sheet_total" field.
+func (m *OffSystemSheetMutation) AddSheetTotal(f float64) {
+	if m.addsheet_total != nil {
+		*m.addsheet_total += f
+	} else {
+		m.addsheet_total = &f
+	}
+}
+
+// AddedSheetTotal returns the value that was added to the "sheet_total" field in this mutation.
+func (m *OffSystemSheetMutation) AddedSheetTotal() (r float64, exists bool) {
+	v := m.addsheet_total
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetSheetTotal resets all changes to the "sheet_total" field.
+func (m *OffSystemSheetMutation) ResetSheetTotal() {
+	m.sheet_total = nil
+	m.addsheet_total = nil
+}
+
+// SetBankTotal sets the "bank_total" field.
+func (m *OffSystemSheetMutation) SetBankTotal(f float64) {
+	m.bank_total = &f
+	m.addbank_total = nil
+}
+
+// BankTotal returns the value of the "bank_total" field in the mutation.
+func (m *OffSystemSheetMutation) BankTotal() (r float64, exists bool) {
+	v := m.bank_total
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBankTotal returns the old "bank_total" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldBankTotal(ctx context.Context) (v *float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBankTotal is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBankTotal requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBankTotal: %w", err)
+	}
+	return oldValue.BankTotal, nil
+}
+
+// AddBankTotal adds f to the "bank_total" field.
+func (m *OffSystemSheetMutation) AddBankTotal(f float64) {
+	if m.addbank_total != nil {
+		*m.addbank_total += f
+	} else {
+		m.addbank_total = &f
+	}
+}
+
+// AddedBankTotal returns the value that was added to the "bank_total" field in this mutation.
+func (m *OffSystemSheetMutation) AddedBankTotal() (r float64, exists bool) {
+	v := m.addbank_total
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ClearBankTotal clears the value of the "bank_total" field.
+func (m *OffSystemSheetMutation) ClearBankTotal() {
+	m.bank_total = nil
+	m.addbank_total = nil
+	m.clearedFields[offsystemsheet.FieldBankTotal] = struct{}{}
+}
+
+// BankTotalCleared returns if the "bank_total" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) BankTotalCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldBankTotal]
+	return ok
+}
+
+// ResetBankTotal resets all changes to the "bank_total" field.
+func (m *OffSystemSheetMutation) ResetBankTotal() {
+	m.bank_total = nil
+	m.addbank_total = nil
+	delete(m.clearedFields, offsystemsheet.FieldBankTotal)
+}
+
+// SetCurrency sets the "currency" field.
+func (m *OffSystemSheetMutation) SetCurrency(s string) {
+	m.currency = &s
+}
+
+// Currency returns the value of the "currency" field in the mutation.
+func (m *OffSystemSheetMutation) Currency() (r string, exists bool) {
+	v := m.currency
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCurrency returns the old "currency" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldCurrency(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCurrency is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCurrency requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCurrency: %w", err)
+	}
+	return oldValue.Currency, nil
+}
+
+// ClearCurrency clears the value of the "currency" field.
+func (m *OffSystemSheetMutation) ClearCurrency() {
+	m.currency = nil
+	m.clearedFields[offsystemsheet.FieldCurrency] = struct{}{}
+}
+
+// CurrencyCleared returns if the "currency" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) CurrencyCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldCurrency]
+	return ok
+}
+
+// ResetCurrency resets all changes to the "currency" field.
+func (m *OffSystemSheetMutation) ResetCurrency() {
+	m.currency = nil
+	delete(m.clearedFields, offsystemsheet.FieldCurrency)
+}
+
+// SetStatus sets the "status" field.
+func (m *OffSystemSheetMutation) SetStatus(o offsystemsheet.Status) {
+	m.status = &o
+}
+
+// Status returns the value of the "status" field in the mutation.
+func (m *OffSystemSheetMutation) Status() (r offsystemsheet.Status, exists bool) {
+	v := m.status
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStatus returns the old "status" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldStatus(ctx context.Context) (v offsystemsheet.Status, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStatus is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStatus requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStatus: %w", err)
+	}
+	return oldValue.Status, nil
+}
+
+// ResetStatus resets all changes to the "status" field.
+func (m *OffSystemSheetMutation) ResetStatus() {
+	m.status = nil
+}
+
+// SetVersion sets the "version" field.
+func (m *OffSystemSheetMutation) SetVersion(i int) {
+	m.version = &i
+	m.addversion = nil
+}
+
+// Version returns the value of the "version" field in the mutation.
+func (m *OffSystemSheetMutation) Version() (r int, exists bool) {
+	v := m.version
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldVersion returns the old "version" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldVersion(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldVersion is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldVersion requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldVersion: %w", err)
+	}
+	return oldValue.Version, nil
+}
+
+// AddVersion adds i to the "version" field.
+func (m *OffSystemSheetMutation) AddVersion(i int) {
+	if m.addversion != nil {
+		*m.addversion += i
+	} else {
+		m.addversion = &i
+	}
+}
+
+// AddedVersion returns the value that was added to the "version" field in this mutation.
+func (m *OffSystemSheetMutation) AddedVersion() (r int, exists bool) {
+	v := m.addversion
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetVersion resets all changes to the "version" field.
+func (m *OffSystemSheetMutation) ResetVersion() {
+	m.version = nil
+	m.addversion = nil
+}
+
+// SetPhotos sets the "photos" field.
+func (m *OffSystemSheetMutation) SetPhotos(value []map[string]interface{}) {
+	m.photos = &value
+	m.appendphotos = nil
+}
+
+// Photos returns the value of the "photos" field in the mutation.
+func (m *OffSystemSheetMutation) Photos() (r []map[string]interface{}, exists bool) {
+	v := m.photos
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhotos returns the old "photos" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldPhotos(ctx context.Context) (v []map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhotos is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhotos requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhotos: %w", err)
+	}
+	return oldValue.Photos, nil
+}
+
+// AppendPhotos adds value to the "photos" field.
+func (m *OffSystemSheetMutation) AppendPhotos(value []map[string]interface{}) {
+	m.appendphotos = append(m.appendphotos, value...)
+}
+
+// AppendedPhotos returns the list of values that were appended to the "photos" field in this mutation.
+func (m *OffSystemSheetMutation) AppendedPhotos() ([]map[string]interface{}, bool) {
+	if len(m.appendphotos) == 0 {
+		return nil, false
+	}
+	return m.appendphotos, true
+}
+
+// ClearPhotos clears the value of the "photos" field.
+func (m *OffSystemSheetMutation) ClearPhotos() {
+	m.photos = nil
+	m.appendphotos = nil
+	m.clearedFields[offsystemsheet.FieldPhotos] = struct{}{}
+}
+
+// PhotosCleared returns if the "photos" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) PhotosCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldPhotos]
+	return ok
+}
+
+// ResetPhotos resets all changes to the "photos" field.
+func (m *OffSystemSheetMutation) ResetPhotos() {
+	m.photos = nil
+	m.appendphotos = nil
+	delete(m.clearedFields, offsystemsheet.FieldPhotos)
+}
+
+// SetNote sets the "note" field.
+func (m *OffSystemSheetMutation) SetNote(s string) {
+	m.note = &s
+}
+
+// Note returns the value of the "note" field in the mutation.
+func (m *OffSystemSheetMutation) Note() (r string, exists bool) {
+	v := m.note
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldNote returns the old "note" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldNote(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldNote is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldNote requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldNote: %w", err)
+	}
+	return oldValue.Note, nil
+}
+
+// ClearNote clears the value of the "note" field.
+func (m *OffSystemSheetMutation) ClearNote() {
+	m.note = nil
+	m.clearedFields[offsystemsheet.FieldNote] = struct{}{}
+}
+
+// NoteCleared returns if the "note" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) NoteCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldNote]
+	return ok
+}
+
+// ResetNote resets all changes to the "note" field.
+func (m *OffSystemSheetMutation) ResetNote() {
+	m.note = nil
+	delete(m.clearedFields, offsystemsheet.FieldNote)
+}
+
+// SetRejectReason sets the "reject_reason" field.
+func (m *OffSystemSheetMutation) SetRejectReason(s string) {
+	m.reject_reason = &s
+}
+
+// RejectReason returns the value of the "reject_reason" field in the mutation.
+func (m *OffSystemSheetMutation) RejectReason() (r string, exists bool) {
+	v := m.reject_reason
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRejectReason returns the old "reject_reason" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldRejectReason(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRejectReason is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRejectReason requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRejectReason: %w", err)
+	}
+	return oldValue.RejectReason, nil
+}
+
+// ClearRejectReason clears the value of the "reject_reason" field.
+func (m *OffSystemSheetMutation) ClearRejectReason() {
+	m.reject_reason = nil
+	m.clearedFields[offsystemsheet.FieldRejectReason] = struct{}{}
+}
+
+// RejectReasonCleared returns if the "reject_reason" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) RejectReasonCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldRejectReason]
+	return ok
+}
+
+// ResetRejectReason resets all changes to the "reject_reason" field.
+func (m *OffSystemSheetMutation) ResetRejectReason() {
+	m.reject_reason = nil
+	delete(m.clearedFields, offsystemsheet.FieldRejectReason)
+}
+
+// SetCreatedBy sets the "created_by" field.
+func (m *OffSystemSheetMutation) SetCreatedBy(u uuid.UUID) {
+	m.created_by = &u
+}
+
+// CreatedBy returns the value of the "created_by" field in the mutation.
+func (m *OffSystemSheetMutation) CreatedBy() (r uuid.UUID, exists bool) {
+	v := m.created_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedBy returns the old "created_by" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldCreatedBy(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedBy: %w", err)
+	}
+	return oldValue.CreatedBy, nil
+}
+
+// ResetCreatedBy resets all changes to the "created_by" field.
+func (m *OffSystemSheetMutation) ResetCreatedBy() {
+	m.created_by = nil
+}
+
+// SetDecidedBy sets the "decided_by" field.
+func (m *OffSystemSheetMutation) SetDecidedBy(u uuid.UUID) {
+	m.decided_by = &u
+}
+
+// DecidedBy returns the value of the "decided_by" field in the mutation.
+func (m *OffSystemSheetMutation) DecidedBy() (r uuid.UUID, exists bool) {
+	v := m.decided_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedBy returns the old "decided_by" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldDecidedBy(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedBy: %w", err)
+	}
+	return oldValue.DecidedBy, nil
+}
+
+// ClearDecidedBy clears the value of the "decided_by" field.
+func (m *OffSystemSheetMutation) ClearDecidedBy() {
+	m.decided_by = nil
+	m.clearedFields[offsystemsheet.FieldDecidedBy] = struct{}{}
+}
+
+// DecidedByCleared returns if the "decided_by" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) DecidedByCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldDecidedBy]
+	return ok
+}
+
+// ResetDecidedBy resets all changes to the "decided_by" field.
+func (m *OffSystemSheetMutation) ResetDecidedBy() {
+	m.decided_by = nil
+	delete(m.clearedFields, offsystemsheet.FieldDecidedBy)
+}
+
+// SetDecidedAt sets the "decided_at" field.
+func (m *OffSystemSheetMutation) SetDecidedAt(t time.Time) {
+	m.decided_at = &t
+}
+
+// DecidedAt returns the value of the "decided_at" field in the mutation.
+func (m *OffSystemSheetMutation) DecidedAt() (r time.Time, exists bool) {
+	v := m.decided_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDecidedAt returns the old "decided_at" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldDecidedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDecidedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDecidedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDecidedAt: %w", err)
+	}
+	return oldValue.DecidedAt, nil
+}
+
+// ClearDecidedAt clears the value of the "decided_at" field.
+func (m *OffSystemSheetMutation) ClearDecidedAt() {
+	m.decided_at = nil
+	m.clearedFields[offsystemsheet.FieldDecidedAt] = struct{}{}
+}
+
+// DecidedAtCleared returns if the "decided_at" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) DecidedAtCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldDecidedAt]
+	return ok
+}
+
+// ResetDecidedAt resets all changes to the "decided_at" field.
+func (m *OffSystemSheetMutation) ResetDecidedAt() {
+	m.decided_at = nil
+	delete(m.clearedFields, offsystemsheet.FieldDecidedAt)
+}
+
+// SetPhotosDeletedAt sets the "photos_deleted_at" field.
+func (m *OffSystemSheetMutation) SetPhotosDeletedAt(t time.Time) {
+	m.photos_deleted_at = &t
+}
+
+// PhotosDeletedAt returns the value of the "photos_deleted_at" field in the mutation.
+func (m *OffSystemSheetMutation) PhotosDeletedAt() (r time.Time, exists bool) {
+	v := m.photos_deleted_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPhotosDeletedAt returns the old "photos_deleted_at" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldPhotosDeletedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPhotosDeletedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPhotosDeletedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPhotosDeletedAt: %w", err)
+	}
+	return oldValue.PhotosDeletedAt, nil
+}
+
+// ClearPhotosDeletedAt clears the value of the "photos_deleted_at" field.
+func (m *OffSystemSheetMutation) ClearPhotosDeletedAt() {
+	m.photos_deleted_at = nil
+	m.clearedFields[offsystemsheet.FieldPhotosDeletedAt] = struct{}{}
+}
+
+// PhotosDeletedAtCleared returns if the "photos_deleted_at" field was cleared in this mutation.
+func (m *OffSystemSheetMutation) PhotosDeletedAtCleared() bool {
+	_, ok := m.clearedFields[offsystemsheet.FieldPhotosDeletedAt]
+	return ok
+}
+
+// ResetPhotosDeletedAt resets all changes to the "photos_deleted_at" field.
+func (m *OffSystemSheetMutation) ResetPhotosDeletedAt() {
+	m.photos_deleted_at = nil
+	delete(m.clearedFields, offsystemsheet.FieldPhotosDeletedAt)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *OffSystemSheetMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *OffSystemSheetMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *OffSystemSheetMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *OffSystemSheetMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *OffSystemSheetMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the OffSystemSheet entity.
+// If the OffSystemSheet object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *OffSystemSheetMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// AddLineIDs adds the "lines" edge to the OffSystemSheetLine entity by ids.
+func (m *OffSystemSheetMutation) AddLineIDs(ids ...uuid.UUID) {
+	if m.lines == nil {
+		m.lines = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		m.lines[ids[i]] = struct{}{}
+	}
+}
+
+// ClearLines clears the "lines" edge to the OffSystemSheetLine entity.
+func (m *OffSystemSheetMutation) ClearLines() {
+	m.clearedlines = true
+}
+
+// LinesCleared reports if the "lines" edge to the OffSystemSheetLine entity was cleared.
+func (m *OffSystemSheetMutation) LinesCleared() bool {
+	return m.clearedlines
+}
+
+// RemoveLineIDs removes the "lines" edge to the OffSystemSheetLine entity by IDs.
+func (m *OffSystemSheetMutation) RemoveLineIDs(ids ...uuid.UUID) {
+	if m.removedlines == nil {
+		m.removedlines = make(map[uuid.UUID]struct{})
+	}
+	for i := range ids {
+		delete(m.lines, ids[i])
+		m.removedlines[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedLines returns the removed IDs of the "lines" edge to the OffSystemSheetLine entity.
+func (m *OffSystemSheetMutation) RemovedLinesIDs() (ids []uuid.UUID) {
+	for id := range m.removedlines {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// LinesIDs returns the "lines" edge IDs in the mutation.
+func (m *OffSystemSheetMutation) LinesIDs() (ids []uuid.UUID) {
+	for id := range m.lines {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetLines resets all changes to the "lines" edge.
+func (m *OffSystemSheetMutation) ResetLines() {
+	m.lines = nil
+	m.clearedlines = false
+	m.removedlines = nil
+}
+
+// Where appends a list predicates to the OffSystemSheetMutation builder.
+func (m *OffSystemSheetMutation) Where(ps ...predicate.OffSystemSheet) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OffSystemSheetMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OffSystemSheetMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OffSystemSheet, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OffSystemSheetMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OffSystemSheetMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OffSystemSheet).
+func (m *OffSystemSheetMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OffSystemSheetMutation) Fields() []string {
+	fields := make([]string, 0, 20)
+	if m.tenant_id != nil {
+		fields = append(fields, offsystemsheet.FieldTenantID)
+	}
+	if m.outlet_id != nil {
+		fields = append(fields, offsystemsheet.FieldOutletID)
+	}
+	if m.business_date != nil {
+		fields = append(fields, offsystemsheet.FieldBusinessDate)
+	}
+	if m.book_number != nil {
+		fields = append(fields, offsystemsheet.FieldBookNumber)
+	}
+	if m.series_start != nil {
+		fields = append(fields, offsystemsheet.FieldSeriesStart)
+	}
+	if m.series_end != nil {
+		fields = append(fields, offsystemsheet.FieldSeriesEnd)
+	}
+	if m.sheet_total != nil {
+		fields = append(fields, offsystemsheet.FieldSheetTotal)
+	}
+	if m.bank_total != nil {
+		fields = append(fields, offsystemsheet.FieldBankTotal)
+	}
+	if m.currency != nil {
+		fields = append(fields, offsystemsheet.FieldCurrency)
+	}
+	if m.status != nil {
+		fields = append(fields, offsystemsheet.FieldStatus)
+	}
+	if m.version != nil {
+		fields = append(fields, offsystemsheet.FieldVersion)
+	}
+	if m.photos != nil {
+		fields = append(fields, offsystemsheet.FieldPhotos)
+	}
+	if m.note != nil {
+		fields = append(fields, offsystemsheet.FieldNote)
+	}
+	if m.reject_reason != nil {
+		fields = append(fields, offsystemsheet.FieldRejectReason)
+	}
+	if m.created_by != nil {
+		fields = append(fields, offsystemsheet.FieldCreatedBy)
+	}
+	if m.decided_by != nil {
+		fields = append(fields, offsystemsheet.FieldDecidedBy)
+	}
+	if m.decided_at != nil {
+		fields = append(fields, offsystemsheet.FieldDecidedAt)
+	}
+	if m.photos_deleted_at != nil {
+		fields = append(fields, offsystemsheet.FieldPhotosDeletedAt)
+	}
+	if m.created_at != nil {
+		fields = append(fields, offsystemsheet.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, offsystemsheet.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OffSystemSheetMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case offsystemsheet.FieldTenantID:
+		return m.TenantID()
+	case offsystemsheet.FieldOutletID:
+		return m.OutletID()
+	case offsystemsheet.FieldBusinessDate:
+		return m.BusinessDate()
+	case offsystemsheet.FieldBookNumber:
+		return m.BookNumber()
+	case offsystemsheet.FieldSeriesStart:
+		return m.SeriesStart()
+	case offsystemsheet.FieldSeriesEnd:
+		return m.SeriesEnd()
+	case offsystemsheet.FieldSheetTotal:
+		return m.SheetTotal()
+	case offsystemsheet.FieldBankTotal:
+		return m.BankTotal()
+	case offsystemsheet.FieldCurrency:
+		return m.Currency()
+	case offsystemsheet.FieldStatus:
+		return m.Status()
+	case offsystemsheet.FieldVersion:
+		return m.Version()
+	case offsystemsheet.FieldPhotos:
+		return m.Photos()
+	case offsystemsheet.FieldNote:
+		return m.Note()
+	case offsystemsheet.FieldRejectReason:
+		return m.RejectReason()
+	case offsystemsheet.FieldCreatedBy:
+		return m.CreatedBy()
+	case offsystemsheet.FieldDecidedBy:
+		return m.DecidedBy()
+	case offsystemsheet.FieldDecidedAt:
+		return m.DecidedAt()
+	case offsystemsheet.FieldPhotosDeletedAt:
+		return m.PhotosDeletedAt()
+	case offsystemsheet.FieldCreatedAt:
+		return m.CreatedAt()
+	case offsystemsheet.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OffSystemSheetMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case offsystemsheet.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case offsystemsheet.FieldOutletID:
+		return m.OldOutletID(ctx)
+	case offsystemsheet.FieldBusinessDate:
+		return m.OldBusinessDate(ctx)
+	case offsystemsheet.FieldBookNumber:
+		return m.OldBookNumber(ctx)
+	case offsystemsheet.FieldSeriesStart:
+		return m.OldSeriesStart(ctx)
+	case offsystemsheet.FieldSeriesEnd:
+		return m.OldSeriesEnd(ctx)
+	case offsystemsheet.FieldSheetTotal:
+		return m.OldSheetTotal(ctx)
+	case offsystemsheet.FieldBankTotal:
+		return m.OldBankTotal(ctx)
+	case offsystemsheet.FieldCurrency:
+		return m.OldCurrency(ctx)
+	case offsystemsheet.FieldStatus:
+		return m.OldStatus(ctx)
+	case offsystemsheet.FieldVersion:
+		return m.OldVersion(ctx)
+	case offsystemsheet.FieldPhotos:
+		return m.OldPhotos(ctx)
+	case offsystemsheet.FieldNote:
+		return m.OldNote(ctx)
+	case offsystemsheet.FieldRejectReason:
+		return m.OldRejectReason(ctx)
+	case offsystemsheet.FieldCreatedBy:
+		return m.OldCreatedBy(ctx)
+	case offsystemsheet.FieldDecidedBy:
+		return m.OldDecidedBy(ctx)
+	case offsystemsheet.FieldDecidedAt:
+		return m.OldDecidedAt(ctx)
+	case offsystemsheet.FieldPhotosDeletedAt:
+		return m.OldPhotosDeletedAt(ctx)
+	case offsystemsheet.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case offsystemsheet.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown OffSystemSheet field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OffSystemSheetMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case offsystemsheet.FieldTenantID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case offsystemsheet.FieldOutletID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetOutletID(v)
+		return nil
+	case offsystemsheet.FieldBusinessDate:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBusinessDate(v)
+		return nil
+	case offsystemsheet.FieldBookNumber:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBookNumber(v)
+		return nil
+	case offsystemsheet.FieldSeriesStart:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSeriesStart(v)
+		return nil
+	case offsystemsheet.FieldSeriesEnd:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSeriesEnd(v)
+		return nil
+	case offsystemsheet.FieldSheetTotal:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSheetTotal(v)
+		return nil
+	case offsystemsheet.FieldBankTotal:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBankTotal(v)
+		return nil
+	case offsystemsheet.FieldCurrency:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCurrency(v)
+		return nil
+	case offsystemsheet.FieldStatus:
+		v, ok := value.(offsystemsheet.Status)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStatus(v)
+		return nil
+	case offsystemsheet.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetVersion(v)
+		return nil
+	case offsystemsheet.FieldPhotos:
+		v, ok := value.([]map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhotos(v)
+		return nil
+	case offsystemsheet.FieldNote:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetNote(v)
+		return nil
+	case offsystemsheet.FieldRejectReason:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRejectReason(v)
+		return nil
+	case offsystemsheet.FieldCreatedBy:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedBy(v)
+		return nil
+	case offsystemsheet.FieldDecidedBy:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedBy(v)
+		return nil
+	case offsystemsheet.FieldDecidedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDecidedAt(v)
+		return nil
+	case offsystemsheet.FieldPhotosDeletedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPhotosDeletedAt(v)
+		return nil
+	case offsystemsheet.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case offsystemsheet.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheet field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OffSystemSheetMutation) AddedFields() []string {
+	var fields []string
+	if m.addseries_start != nil {
+		fields = append(fields, offsystemsheet.FieldSeriesStart)
+	}
+	if m.addseries_end != nil {
+		fields = append(fields, offsystemsheet.FieldSeriesEnd)
+	}
+	if m.addsheet_total != nil {
+		fields = append(fields, offsystemsheet.FieldSheetTotal)
+	}
+	if m.addbank_total != nil {
+		fields = append(fields, offsystemsheet.FieldBankTotal)
+	}
+	if m.addversion != nil {
+		fields = append(fields, offsystemsheet.FieldVersion)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OffSystemSheetMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case offsystemsheet.FieldSeriesStart:
+		return m.AddedSeriesStart()
+	case offsystemsheet.FieldSeriesEnd:
+		return m.AddedSeriesEnd()
+	case offsystemsheet.FieldSheetTotal:
+		return m.AddedSheetTotal()
+	case offsystemsheet.FieldBankTotal:
+		return m.AddedBankTotal()
+	case offsystemsheet.FieldVersion:
+		return m.AddedVersion()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OffSystemSheetMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case offsystemsheet.FieldSeriesStart:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSeriesStart(v)
+		return nil
+	case offsystemsheet.FieldSeriesEnd:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSeriesEnd(v)
+		return nil
+	case offsystemsheet.FieldSheetTotal:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddSheetTotal(v)
+		return nil
+	case offsystemsheet.FieldBankTotal:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBankTotal(v)
+		return nil
+	case offsystemsheet.FieldVersion:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddVersion(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheet numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OffSystemSheetMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(offsystemsheet.FieldBookNumber) {
+		fields = append(fields, offsystemsheet.FieldBookNumber)
+	}
+	if m.FieldCleared(offsystemsheet.FieldSeriesStart) {
+		fields = append(fields, offsystemsheet.FieldSeriesStart)
+	}
+	if m.FieldCleared(offsystemsheet.FieldSeriesEnd) {
+		fields = append(fields, offsystemsheet.FieldSeriesEnd)
+	}
+	if m.FieldCleared(offsystemsheet.FieldBankTotal) {
+		fields = append(fields, offsystemsheet.FieldBankTotal)
+	}
+	if m.FieldCleared(offsystemsheet.FieldCurrency) {
+		fields = append(fields, offsystemsheet.FieldCurrency)
+	}
+	if m.FieldCleared(offsystemsheet.FieldPhotos) {
+		fields = append(fields, offsystemsheet.FieldPhotos)
+	}
+	if m.FieldCleared(offsystemsheet.FieldNote) {
+		fields = append(fields, offsystemsheet.FieldNote)
+	}
+	if m.FieldCleared(offsystemsheet.FieldRejectReason) {
+		fields = append(fields, offsystemsheet.FieldRejectReason)
+	}
+	if m.FieldCleared(offsystemsheet.FieldDecidedBy) {
+		fields = append(fields, offsystemsheet.FieldDecidedBy)
+	}
+	if m.FieldCleared(offsystemsheet.FieldDecidedAt) {
+		fields = append(fields, offsystemsheet.FieldDecidedAt)
+	}
+	if m.FieldCleared(offsystemsheet.FieldPhotosDeletedAt) {
+		fields = append(fields, offsystemsheet.FieldPhotosDeletedAt)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OffSystemSheetMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OffSystemSheetMutation) ClearField(name string) error {
+	switch name {
+	case offsystemsheet.FieldBookNumber:
+		m.ClearBookNumber()
+		return nil
+	case offsystemsheet.FieldSeriesStart:
+		m.ClearSeriesStart()
+		return nil
+	case offsystemsheet.FieldSeriesEnd:
+		m.ClearSeriesEnd()
+		return nil
+	case offsystemsheet.FieldBankTotal:
+		m.ClearBankTotal()
+		return nil
+	case offsystemsheet.FieldCurrency:
+		m.ClearCurrency()
+		return nil
+	case offsystemsheet.FieldPhotos:
+		m.ClearPhotos()
+		return nil
+	case offsystemsheet.FieldNote:
+		m.ClearNote()
+		return nil
+	case offsystemsheet.FieldRejectReason:
+		m.ClearRejectReason()
+		return nil
+	case offsystemsheet.FieldDecidedBy:
+		m.ClearDecidedBy()
+		return nil
+	case offsystemsheet.FieldDecidedAt:
+		m.ClearDecidedAt()
+		return nil
+	case offsystemsheet.FieldPhotosDeletedAt:
+		m.ClearPhotosDeletedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheet nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OffSystemSheetMutation) ResetField(name string) error {
+	switch name {
+	case offsystemsheet.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case offsystemsheet.FieldOutletID:
+		m.ResetOutletID()
+		return nil
+	case offsystemsheet.FieldBusinessDate:
+		m.ResetBusinessDate()
+		return nil
+	case offsystemsheet.FieldBookNumber:
+		m.ResetBookNumber()
+		return nil
+	case offsystemsheet.FieldSeriesStart:
+		m.ResetSeriesStart()
+		return nil
+	case offsystemsheet.FieldSeriesEnd:
+		m.ResetSeriesEnd()
+		return nil
+	case offsystemsheet.FieldSheetTotal:
+		m.ResetSheetTotal()
+		return nil
+	case offsystemsheet.FieldBankTotal:
+		m.ResetBankTotal()
+		return nil
+	case offsystemsheet.FieldCurrency:
+		m.ResetCurrency()
+		return nil
+	case offsystemsheet.FieldStatus:
+		m.ResetStatus()
+		return nil
+	case offsystemsheet.FieldVersion:
+		m.ResetVersion()
+		return nil
+	case offsystemsheet.FieldPhotos:
+		m.ResetPhotos()
+		return nil
+	case offsystemsheet.FieldNote:
+		m.ResetNote()
+		return nil
+	case offsystemsheet.FieldRejectReason:
+		m.ResetRejectReason()
+		return nil
+	case offsystemsheet.FieldCreatedBy:
+		m.ResetCreatedBy()
+		return nil
+	case offsystemsheet.FieldDecidedBy:
+		m.ResetDecidedBy()
+		return nil
+	case offsystemsheet.FieldDecidedAt:
+		m.ResetDecidedAt()
+		return nil
+	case offsystemsheet.FieldPhotosDeletedAt:
+		m.ResetPhotosDeletedAt()
+		return nil
+	case offsystemsheet.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case offsystemsheet.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheet field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OffSystemSheetMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.lines != nil {
+		edges = append(edges, offsystemsheet.EdgeLines)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OffSystemSheetMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case offsystemsheet.EdgeLines:
+		ids := make([]ent.Value, 0, len(m.lines))
+		for id := range m.lines {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OffSystemSheetMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.removedlines != nil {
+		edges = append(edges, offsystemsheet.EdgeLines)
+	}
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OffSystemSheetMutation) RemovedIDs(name string) []ent.Value {
+	switch name {
+	case offsystemsheet.EdgeLines:
+		ids := make([]ent.Value, 0, len(m.removedlines))
+		for id := range m.removedlines {
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OffSystemSheetMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedlines {
+		edges = append(edges, offsystemsheet.EdgeLines)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OffSystemSheetMutation) EdgeCleared(name string) bool {
+	switch name {
+	case offsystemsheet.EdgeLines:
+		return m.clearedlines
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OffSystemSheetMutation) ClearEdge(name string) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown OffSystemSheet unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OffSystemSheetMutation) ResetEdge(name string) error {
+	switch name {
+	case offsystemsheet.EdgeLines:
+		m.ResetLines()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheet edge %s", name)
+}
+
+// OffSystemSheetLineMutation represents an operation that mutates the OffSystemSheetLine nodes in the graph.
+type OffSystemSheetLineMutation struct {
+	config
+	op                  Op
+	typ                 string
+	id                  *uuid.UUID
+	tenant_id           *uuid.UUID
+	receipt_number      *string
+	customer_name       *string
+	customer_phone      *string
+	amount              *float64
+	addamount           *float64
+	payment_method      *string
+	payment_reference   *string
+	items               *[]map[string]interface{}
+	appenditems         []map[string]interface{}
+	flags               *[]string
+	appendflags         []string
+	posted_order_number *string
+	posted_order_id     *uuid.UUID
+	created_at          *time.Time
+	updated_at          *time.Time
+	clearedFields       map[string]struct{}
+	sheet               *uuid.UUID
+	clearedsheet        bool
+	done                bool
+	oldValue            func(context.Context) (*OffSystemSheetLine, error)
+	predicates          []predicate.OffSystemSheetLine
+}
+
+var _ ent.Mutation = (*OffSystemSheetLineMutation)(nil)
+
+// offsystemsheetlineOption allows management of the mutation configuration using functional options.
+type offsystemsheetlineOption func(*OffSystemSheetLineMutation)
+
+// newOffSystemSheetLineMutation creates new mutation for the OffSystemSheetLine entity.
+func newOffSystemSheetLineMutation(c config, op Op, opts ...offsystemsheetlineOption) *OffSystemSheetLineMutation {
+	m := &OffSystemSheetLineMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOffSystemSheetLine,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOffSystemSheetLineID sets the ID field of the mutation.
+func withOffSystemSheetLineID(id uuid.UUID) offsystemsheetlineOption {
+	return func(m *OffSystemSheetLineMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OffSystemSheetLine
+		)
+		m.oldValue = func(ctx context.Context) (*OffSystemSheetLine, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OffSystemSheetLine.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOffSystemSheetLine sets the old OffSystemSheetLine of the mutation.
+func withOffSystemSheetLine(node *OffSystemSheetLine) offsystemsheetlineOption {
+	return func(m *OffSystemSheetLineMutation) {
+		m.oldValue = func(context.Context) (*OffSystemSheetLine, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OffSystemSheetLineMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OffSystemSheetLineMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OffSystemSheetLine entities.
+func (m *OffSystemSheetLineMutation) SetID(id uuid.UUID) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OffSystemSheetLineMutation) ID() (id uuid.UUID, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OffSystemSheetLineMutation) IDs(ctx context.Context) ([]uuid.UUID, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []uuid.UUID{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OffSystemSheetLine.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetTenantID sets the "tenant_id" field.
+func (m *OffSystemSheetLineMutation) SetTenantID(u uuid.UUID) {
+	m.tenant_id = &u
+}
+
+// TenantID returns the value of the "tenant_id" field in the mutation.
+func (m *OffSystemSheetLineMutation) TenantID() (r uuid.UUID, exists bool) {
+	v := m.tenant_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTenantID returns the old "tenant_id" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldTenantID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTenantID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTenantID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTenantID: %w", err)
+	}
+	return oldValue.TenantID, nil
+}
+
+// ResetTenantID resets all changes to the "tenant_id" field.
+func (m *OffSystemSheetLineMutation) ResetTenantID() {
+	m.tenant_id = nil
+}
+
+// SetSheetID sets the "sheet_id" field.
+func (m *OffSystemSheetLineMutation) SetSheetID(u uuid.UUID) {
+	m.sheet = &u
+}
+
+// SheetID returns the value of the "sheet_id" field in the mutation.
+func (m *OffSystemSheetLineMutation) SheetID() (r uuid.UUID, exists bool) {
+	v := m.sheet
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSheetID returns the old "sheet_id" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldSheetID(ctx context.Context) (v uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSheetID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSheetID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSheetID: %w", err)
+	}
+	return oldValue.SheetID, nil
+}
+
+// ResetSheetID resets all changes to the "sheet_id" field.
+func (m *OffSystemSheetLineMutation) ResetSheetID() {
+	m.sheet = nil
+}
+
+// SetReceiptNumber sets the "receipt_number" field.
+func (m *OffSystemSheetLineMutation) SetReceiptNumber(s string) {
+	m.receipt_number = &s
+}
+
+// ReceiptNumber returns the value of the "receipt_number" field in the mutation.
+func (m *OffSystemSheetLineMutation) ReceiptNumber() (r string, exists bool) {
+	v := m.receipt_number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReceiptNumber returns the old "receipt_number" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldReceiptNumber(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReceiptNumber is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReceiptNumber requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReceiptNumber: %w", err)
+	}
+	return oldValue.ReceiptNumber, nil
+}
+
+// ResetReceiptNumber resets all changes to the "receipt_number" field.
+func (m *OffSystemSheetLineMutation) ResetReceiptNumber() {
+	m.receipt_number = nil
+}
+
+// SetCustomerName sets the "customer_name" field.
+func (m *OffSystemSheetLineMutation) SetCustomerName(s string) {
+	m.customer_name = &s
+}
+
+// CustomerName returns the value of the "customer_name" field in the mutation.
+func (m *OffSystemSheetLineMutation) CustomerName() (r string, exists bool) {
+	v := m.customer_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerName returns the old "customer_name" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldCustomerName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerName: %w", err)
+	}
+	return oldValue.CustomerName, nil
+}
+
+// ClearCustomerName clears the value of the "customer_name" field.
+func (m *OffSystemSheetLineMutation) ClearCustomerName() {
+	m.customer_name = nil
+	m.clearedFields[offsystemsheetline.FieldCustomerName] = struct{}{}
+}
+
+// CustomerNameCleared returns if the "customer_name" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) CustomerNameCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldCustomerName]
+	return ok
+}
+
+// ResetCustomerName resets all changes to the "customer_name" field.
+func (m *OffSystemSheetLineMutation) ResetCustomerName() {
+	m.customer_name = nil
+	delete(m.clearedFields, offsystemsheetline.FieldCustomerName)
+}
+
+// SetCustomerPhone sets the "customer_phone" field.
+func (m *OffSystemSheetLineMutation) SetCustomerPhone(s string) {
+	m.customer_phone = &s
+}
+
+// CustomerPhone returns the value of the "customer_phone" field in the mutation.
+func (m *OffSystemSheetLineMutation) CustomerPhone() (r string, exists bool) {
+	v := m.customer_phone
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCustomerPhone returns the old "customer_phone" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldCustomerPhone(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCustomerPhone is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCustomerPhone requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCustomerPhone: %w", err)
+	}
+	return oldValue.CustomerPhone, nil
+}
+
+// ClearCustomerPhone clears the value of the "customer_phone" field.
+func (m *OffSystemSheetLineMutation) ClearCustomerPhone() {
+	m.customer_phone = nil
+	m.clearedFields[offsystemsheetline.FieldCustomerPhone] = struct{}{}
+}
+
+// CustomerPhoneCleared returns if the "customer_phone" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) CustomerPhoneCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldCustomerPhone]
+	return ok
+}
+
+// ResetCustomerPhone resets all changes to the "customer_phone" field.
+func (m *OffSystemSheetLineMutation) ResetCustomerPhone() {
+	m.customer_phone = nil
+	delete(m.clearedFields, offsystemsheetline.FieldCustomerPhone)
+}
+
+// SetAmount sets the "amount" field.
+func (m *OffSystemSheetLineMutation) SetAmount(f float64) {
+	m.amount = &f
+	m.addamount = nil
+}
+
+// Amount returns the value of the "amount" field in the mutation.
+func (m *OffSystemSheetLineMutation) Amount() (r float64, exists bool) {
+	v := m.amount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAmount returns the old "amount" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldAmount(ctx context.Context) (v float64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAmount is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAmount requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAmount: %w", err)
+	}
+	return oldValue.Amount, nil
+}
+
+// AddAmount adds f to the "amount" field.
+func (m *OffSystemSheetLineMutation) AddAmount(f float64) {
+	if m.addamount != nil {
+		*m.addamount += f
+	} else {
+		m.addamount = &f
+	}
+}
+
+// AddedAmount returns the value that was added to the "amount" field in this mutation.
+func (m *OffSystemSheetLineMutation) AddedAmount() (r float64, exists bool) {
+	v := m.addamount
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAmount resets all changes to the "amount" field.
+func (m *OffSystemSheetLineMutation) ResetAmount() {
+	m.amount = nil
+	m.addamount = nil
+}
+
+// SetPaymentMethod sets the "payment_method" field.
+func (m *OffSystemSheetLineMutation) SetPaymentMethod(s string) {
+	m.payment_method = &s
+}
+
+// PaymentMethod returns the value of the "payment_method" field in the mutation.
+func (m *OffSystemSheetLineMutation) PaymentMethod() (r string, exists bool) {
+	v := m.payment_method
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPaymentMethod returns the old "payment_method" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldPaymentMethod(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPaymentMethod is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPaymentMethod requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPaymentMethod: %w", err)
+	}
+	return oldValue.PaymentMethod, nil
+}
+
+// ClearPaymentMethod clears the value of the "payment_method" field.
+func (m *OffSystemSheetLineMutation) ClearPaymentMethod() {
+	m.payment_method = nil
+	m.clearedFields[offsystemsheetline.FieldPaymentMethod] = struct{}{}
+}
+
+// PaymentMethodCleared returns if the "payment_method" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) PaymentMethodCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldPaymentMethod]
+	return ok
+}
+
+// ResetPaymentMethod resets all changes to the "payment_method" field.
+func (m *OffSystemSheetLineMutation) ResetPaymentMethod() {
+	m.payment_method = nil
+	delete(m.clearedFields, offsystemsheetline.FieldPaymentMethod)
+}
+
+// SetPaymentReference sets the "payment_reference" field.
+func (m *OffSystemSheetLineMutation) SetPaymentReference(s string) {
+	m.payment_reference = &s
+}
+
+// PaymentReference returns the value of the "payment_reference" field in the mutation.
+func (m *OffSystemSheetLineMutation) PaymentReference() (r string, exists bool) {
+	v := m.payment_reference
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPaymentReference returns the old "payment_reference" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldPaymentReference(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPaymentReference is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPaymentReference requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPaymentReference: %w", err)
+	}
+	return oldValue.PaymentReference, nil
+}
+
+// ClearPaymentReference clears the value of the "payment_reference" field.
+func (m *OffSystemSheetLineMutation) ClearPaymentReference() {
+	m.payment_reference = nil
+	m.clearedFields[offsystemsheetline.FieldPaymentReference] = struct{}{}
+}
+
+// PaymentReferenceCleared returns if the "payment_reference" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) PaymentReferenceCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldPaymentReference]
+	return ok
+}
+
+// ResetPaymentReference resets all changes to the "payment_reference" field.
+func (m *OffSystemSheetLineMutation) ResetPaymentReference() {
+	m.payment_reference = nil
+	delete(m.clearedFields, offsystemsheetline.FieldPaymentReference)
+}
+
+// SetItems sets the "items" field.
+func (m *OffSystemSheetLineMutation) SetItems(value []map[string]interface{}) {
+	m.items = &value
+	m.appenditems = nil
+}
+
+// Items returns the value of the "items" field in the mutation.
+func (m *OffSystemSheetLineMutation) Items() (r []map[string]interface{}, exists bool) {
+	v := m.items
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldItems returns the old "items" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldItems(ctx context.Context) (v []map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldItems is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldItems requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldItems: %w", err)
+	}
+	return oldValue.Items, nil
+}
+
+// AppendItems adds value to the "items" field.
+func (m *OffSystemSheetLineMutation) AppendItems(value []map[string]interface{}) {
+	m.appenditems = append(m.appenditems, value...)
+}
+
+// AppendedItems returns the list of values that were appended to the "items" field in this mutation.
+func (m *OffSystemSheetLineMutation) AppendedItems() ([]map[string]interface{}, bool) {
+	if len(m.appenditems) == 0 {
+		return nil, false
+	}
+	return m.appenditems, true
+}
+
+// ClearItems clears the value of the "items" field.
+func (m *OffSystemSheetLineMutation) ClearItems() {
+	m.items = nil
+	m.appenditems = nil
+	m.clearedFields[offsystemsheetline.FieldItems] = struct{}{}
+}
+
+// ItemsCleared returns if the "items" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) ItemsCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldItems]
+	return ok
+}
+
+// ResetItems resets all changes to the "items" field.
+func (m *OffSystemSheetLineMutation) ResetItems() {
+	m.items = nil
+	m.appenditems = nil
+	delete(m.clearedFields, offsystemsheetline.FieldItems)
+}
+
+// SetFlags sets the "flags" field.
+func (m *OffSystemSheetLineMutation) SetFlags(s []string) {
+	m.flags = &s
+	m.appendflags = nil
+}
+
+// Flags returns the value of the "flags" field in the mutation.
+func (m *OffSystemSheetLineMutation) Flags() (r []string, exists bool) {
+	v := m.flags
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFlags returns the old "flags" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldFlags(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFlags is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFlags requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFlags: %w", err)
+	}
+	return oldValue.Flags, nil
+}
+
+// AppendFlags adds s to the "flags" field.
+func (m *OffSystemSheetLineMutation) AppendFlags(s []string) {
+	m.appendflags = append(m.appendflags, s...)
+}
+
+// AppendedFlags returns the list of values that were appended to the "flags" field in this mutation.
+func (m *OffSystemSheetLineMutation) AppendedFlags() ([]string, bool) {
+	if len(m.appendflags) == 0 {
+		return nil, false
+	}
+	return m.appendflags, true
+}
+
+// ClearFlags clears the value of the "flags" field.
+func (m *OffSystemSheetLineMutation) ClearFlags() {
+	m.flags = nil
+	m.appendflags = nil
+	m.clearedFields[offsystemsheetline.FieldFlags] = struct{}{}
+}
+
+// FlagsCleared returns if the "flags" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) FlagsCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldFlags]
+	return ok
+}
+
+// ResetFlags resets all changes to the "flags" field.
+func (m *OffSystemSheetLineMutation) ResetFlags() {
+	m.flags = nil
+	m.appendflags = nil
+	delete(m.clearedFields, offsystemsheetline.FieldFlags)
+}
+
+// SetPostedOrderNumber sets the "posted_order_number" field.
+func (m *OffSystemSheetLineMutation) SetPostedOrderNumber(s string) {
+	m.posted_order_number = &s
+}
+
+// PostedOrderNumber returns the value of the "posted_order_number" field in the mutation.
+func (m *OffSystemSheetLineMutation) PostedOrderNumber() (r string, exists bool) {
+	v := m.posted_order_number
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPostedOrderNumber returns the old "posted_order_number" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldPostedOrderNumber(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPostedOrderNumber is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPostedOrderNumber requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPostedOrderNumber: %w", err)
+	}
+	return oldValue.PostedOrderNumber, nil
+}
+
+// ClearPostedOrderNumber clears the value of the "posted_order_number" field.
+func (m *OffSystemSheetLineMutation) ClearPostedOrderNumber() {
+	m.posted_order_number = nil
+	m.clearedFields[offsystemsheetline.FieldPostedOrderNumber] = struct{}{}
+}
+
+// PostedOrderNumberCleared returns if the "posted_order_number" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) PostedOrderNumberCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldPostedOrderNumber]
+	return ok
+}
+
+// ResetPostedOrderNumber resets all changes to the "posted_order_number" field.
+func (m *OffSystemSheetLineMutation) ResetPostedOrderNumber() {
+	m.posted_order_number = nil
+	delete(m.clearedFields, offsystemsheetline.FieldPostedOrderNumber)
+}
+
+// SetPostedOrderID sets the "posted_order_id" field.
+func (m *OffSystemSheetLineMutation) SetPostedOrderID(u uuid.UUID) {
+	m.posted_order_id = &u
+}
+
+// PostedOrderID returns the value of the "posted_order_id" field in the mutation.
+func (m *OffSystemSheetLineMutation) PostedOrderID() (r uuid.UUID, exists bool) {
+	v := m.posted_order_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPostedOrderID returns the old "posted_order_id" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldPostedOrderID(ctx context.Context) (v *uuid.UUID, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPostedOrderID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPostedOrderID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPostedOrderID: %w", err)
+	}
+	return oldValue.PostedOrderID, nil
+}
+
+// ClearPostedOrderID clears the value of the "posted_order_id" field.
+func (m *OffSystemSheetLineMutation) ClearPostedOrderID() {
+	m.posted_order_id = nil
+	m.clearedFields[offsystemsheetline.FieldPostedOrderID] = struct{}{}
+}
+
+// PostedOrderIDCleared returns if the "posted_order_id" field was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) PostedOrderIDCleared() bool {
+	_, ok := m.clearedFields[offsystemsheetline.FieldPostedOrderID]
+	return ok
+}
+
+// ResetPostedOrderID resets all changes to the "posted_order_id" field.
+func (m *OffSystemSheetLineMutation) ResetPostedOrderID() {
+	m.posted_order_id = nil
+	delete(m.clearedFields, offsystemsheetline.FieldPostedOrderID)
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *OffSystemSheetLineMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *OffSystemSheetLineMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *OffSystemSheetLineMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *OffSystemSheetLineMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *OffSystemSheetLineMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the OffSystemSheetLine entity.
+// If the OffSystemSheetLine object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OffSystemSheetLineMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *OffSystemSheetLineMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// ClearSheet clears the "sheet" edge to the OffSystemSheet entity.
+func (m *OffSystemSheetLineMutation) ClearSheet() {
+	m.clearedsheet = true
+	m.clearedFields[offsystemsheetline.FieldSheetID] = struct{}{}
+}
+
+// SheetCleared reports if the "sheet" edge to the OffSystemSheet entity was cleared.
+func (m *OffSystemSheetLineMutation) SheetCleared() bool {
+	return m.clearedsheet
+}
+
+// SheetIDs returns the "sheet" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// SheetID instead. It exists only for internal usage by the builders.
+func (m *OffSystemSheetLineMutation) SheetIDs() (ids []uuid.UUID) {
+	if id := m.sheet; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetSheet resets all changes to the "sheet" edge.
+func (m *OffSystemSheetLineMutation) ResetSheet() {
+	m.sheet = nil
+	m.clearedsheet = false
+}
+
+// Where appends a list predicates to the OffSystemSheetLineMutation builder.
+func (m *OffSystemSheetLineMutation) Where(ps ...predicate.OffSystemSheetLine) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OffSystemSheetLineMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OffSystemSheetLineMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OffSystemSheetLine, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OffSystemSheetLineMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OffSystemSheetLineMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OffSystemSheetLine).
+func (m *OffSystemSheetLineMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OffSystemSheetLineMutation) Fields() []string {
+	fields := make([]string, 0, 14)
+	if m.tenant_id != nil {
+		fields = append(fields, offsystemsheetline.FieldTenantID)
+	}
+	if m.sheet != nil {
+		fields = append(fields, offsystemsheetline.FieldSheetID)
+	}
+	if m.receipt_number != nil {
+		fields = append(fields, offsystemsheetline.FieldReceiptNumber)
+	}
+	if m.customer_name != nil {
+		fields = append(fields, offsystemsheetline.FieldCustomerName)
+	}
+	if m.customer_phone != nil {
+		fields = append(fields, offsystemsheetline.FieldCustomerPhone)
+	}
+	if m.amount != nil {
+		fields = append(fields, offsystemsheetline.FieldAmount)
+	}
+	if m.payment_method != nil {
+		fields = append(fields, offsystemsheetline.FieldPaymentMethod)
+	}
+	if m.payment_reference != nil {
+		fields = append(fields, offsystemsheetline.FieldPaymentReference)
+	}
+	if m.items != nil {
+		fields = append(fields, offsystemsheetline.FieldItems)
+	}
+	if m.flags != nil {
+		fields = append(fields, offsystemsheetline.FieldFlags)
+	}
+	if m.posted_order_number != nil {
+		fields = append(fields, offsystemsheetline.FieldPostedOrderNumber)
+	}
+	if m.posted_order_id != nil {
+		fields = append(fields, offsystemsheetline.FieldPostedOrderID)
+	}
+	if m.created_at != nil {
+		fields = append(fields, offsystemsheetline.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, offsystemsheetline.FieldUpdatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OffSystemSheetLineMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case offsystemsheetline.FieldTenantID:
+		return m.TenantID()
+	case offsystemsheetline.FieldSheetID:
+		return m.SheetID()
+	case offsystemsheetline.FieldReceiptNumber:
+		return m.ReceiptNumber()
+	case offsystemsheetline.FieldCustomerName:
+		return m.CustomerName()
+	case offsystemsheetline.FieldCustomerPhone:
+		return m.CustomerPhone()
+	case offsystemsheetline.FieldAmount:
+		return m.Amount()
+	case offsystemsheetline.FieldPaymentMethod:
+		return m.PaymentMethod()
+	case offsystemsheetline.FieldPaymentReference:
+		return m.PaymentReference()
+	case offsystemsheetline.FieldItems:
+		return m.Items()
+	case offsystemsheetline.FieldFlags:
+		return m.Flags()
+	case offsystemsheetline.FieldPostedOrderNumber:
+		return m.PostedOrderNumber()
+	case offsystemsheetline.FieldPostedOrderID:
+		return m.PostedOrderID()
+	case offsystemsheetline.FieldCreatedAt:
+		return m.CreatedAt()
+	case offsystemsheetline.FieldUpdatedAt:
+		return m.UpdatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OffSystemSheetLineMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case offsystemsheetline.FieldTenantID:
+		return m.OldTenantID(ctx)
+	case offsystemsheetline.FieldSheetID:
+		return m.OldSheetID(ctx)
+	case offsystemsheetline.FieldReceiptNumber:
+		return m.OldReceiptNumber(ctx)
+	case offsystemsheetline.FieldCustomerName:
+		return m.OldCustomerName(ctx)
+	case offsystemsheetline.FieldCustomerPhone:
+		return m.OldCustomerPhone(ctx)
+	case offsystemsheetline.FieldAmount:
+		return m.OldAmount(ctx)
+	case offsystemsheetline.FieldPaymentMethod:
+		return m.OldPaymentMethod(ctx)
+	case offsystemsheetline.FieldPaymentReference:
+		return m.OldPaymentReference(ctx)
+	case offsystemsheetline.FieldItems:
+		return m.OldItems(ctx)
+	case offsystemsheetline.FieldFlags:
+		return m.OldFlags(ctx)
+	case offsystemsheetline.FieldPostedOrderNumber:
+		return m.OldPostedOrderNumber(ctx)
+	case offsystemsheetline.FieldPostedOrderID:
+		return m.OldPostedOrderID(ctx)
+	case offsystemsheetline.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case offsystemsheetline.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown OffSystemSheetLine field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OffSystemSheetLineMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case offsystemsheetline.FieldTenantID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTenantID(v)
+		return nil
+	case offsystemsheetline.FieldSheetID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSheetID(v)
+		return nil
+	case offsystemsheetline.FieldReceiptNumber:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReceiptNumber(v)
+		return nil
+	case offsystemsheetline.FieldCustomerName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerName(v)
+		return nil
+	case offsystemsheetline.FieldCustomerPhone:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCustomerPhone(v)
+		return nil
+	case offsystemsheetline.FieldAmount:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAmount(v)
+		return nil
+	case offsystemsheetline.FieldPaymentMethod:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPaymentMethod(v)
+		return nil
+	case offsystemsheetline.FieldPaymentReference:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPaymentReference(v)
+		return nil
+	case offsystemsheetline.FieldItems:
+		v, ok := value.([]map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetItems(v)
+		return nil
+	case offsystemsheetline.FieldFlags:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFlags(v)
+		return nil
+	case offsystemsheetline.FieldPostedOrderNumber:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPostedOrderNumber(v)
+		return nil
+	case offsystemsheetline.FieldPostedOrderID:
+		v, ok := value.(uuid.UUID)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPostedOrderID(v)
+		return nil
+	case offsystemsheetline.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case offsystemsheetline.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OffSystemSheetLineMutation) AddedFields() []string {
+	var fields []string
+	if m.addamount != nil {
+		fields = append(fields, offsystemsheetline.FieldAmount)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OffSystemSheetLineMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case offsystemsheetline.FieldAmount:
+		return m.AddedAmount()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OffSystemSheetLineMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case offsystemsheetline.FieldAmount:
+		v, ok := value.(float64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAmount(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OffSystemSheetLineMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(offsystemsheetline.FieldCustomerName) {
+		fields = append(fields, offsystemsheetline.FieldCustomerName)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldCustomerPhone) {
+		fields = append(fields, offsystemsheetline.FieldCustomerPhone)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldPaymentMethod) {
+		fields = append(fields, offsystemsheetline.FieldPaymentMethod)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldPaymentReference) {
+		fields = append(fields, offsystemsheetline.FieldPaymentReference)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldItems) {
+		fields = append(fields, offsystemsheetline.FieldItems)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldFlags) {
+		fields = append(fields, offsystemsheetline.FieldFlags)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldPostedOrderNumber) {
+		fields = append(fields, offsystemsheetline.FieldPostedOrderNumber)
+	}
+	if m.FieldCleared(offsystemsheetline.FieldPostedOrderID) {
+		fields = append(fields, offsystemsheetline.FieldPostedOrderID)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OffSystemSheetLineMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OffSystemSheetLineMutation) ClearField(name string) error {
+	switch name {
+	case offsystemsheetline.FieldCustomerName:
+		m.ClearCustomerName()
+		return nil
+	case offsystemsheetline.FieldCustomerPhone:
+		m.ClearCustomerPhone()
+		return nil
+	case offsystemsheetline.FieldPaymentMethod:
+		m.ClearPaymentMethod()
+		return nil
+	case offsystemsheetline.FieldPaymentReference:
+		m.ClearPaymentReference()
+		return nil
+	case offsystemsheetline.FieldItems:
+		m.ClearItems()
+		return nil
+	case offsystemsheetline.FieldFlags:
+		m.ClearFlags()
+		return nil
+	case offsystemsheetline.FieldPostedOrderNumber:
+		m.ClearPostedOrderNumber()
+		return nil
+	case offsystemsheetline.FieldPostedOrderID:
+		m.ClearPostedOrderID()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OffSystemSheetLineMutation) ResetField(name string) error {
+	switch name {
+	case offsystemsheetline.FieldTenantID:
+		m.ResetTenantID()
+		return nil
+	case offsystemsheetline.FieldSheetID:
+		m.ResetSheetID()
+		return nil
+	case offsystemsheetline.FieldReceiptNumber:
+		m.ResetReceiptNumber()
+		return nil
+	case offsystemsheetline.FieldCustomerName:
+		m.ResetCustomerName()
+		return nil
+	case offsystemsheetline.FieldCustomerPhone:
+		m.ResetCustomerPhone()
+		return nil
+	case offsystemsheetline.FieldAmount:
+		m.ResetAmount()
+		return nil
+	case offsystemsheetline.FieldPaymentMethod:
+		m.ResetPaymentMethod()
+		return nil
+	case offsystemsheetline.FieldPaymentReference:
+		m.ResetPaymentReference()
+		return nil
+	case offsystemsheetline.FieldItems:
+		m.ResetItems()
+		return nil
+	case offsystemsheetline.FieldFlags:
+		m.ResetFlags()
+		return nil
+	case offsystemsheetline.FieldPostedOrderNumber:
+		m.ResetPostedOrderNumber()
+		return nil
+	case offsystemsheetline.FieldPostedOrderID:
+		m.ResetPostedOrderID()
+		return nil
+	case offsystemsheetline.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case offsystemsheetline.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OffSystemSheetLineMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.sheet != nil {
+		edges = append(edges, offsystemsheetline.EdgeSheet)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OffSystemSheetLineMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case offsystemsheetline.EdgeSheet:
+		if id := m.sheet; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OffSystemSheetLineMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OffSystemSheetLineMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OffSystemSheetLineMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedsheet {
+		edges = append(edges, offsystemsheetline.EdgeSheet)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OffSystemSheetLineMutation) EdgeCleared(name string) bool {
+	switch name {
+	case offsystemsheetline.EdgeSheet:
+		return m.clearedsheet
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OffSystemSheetLineMutation) ClearEdge(name string) error {
+	switch name {
+	case offsystemsheetline.EdgeSheet:
+		m.ClearSheet()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OffSystemSheetLineMutation) ResetEdge(name string) error {
+	switch name {
+	case offsystemsheetline.EdgeSheet:
+		m.ResetSheet()
+		return nil
+	}
+	return fmt.Errorf("unknown OffSystemSheetLine edge %s", name)
 }
 
 // OrderLinkMutation represents an operation that mutates the OrderLink nodes in the graph.

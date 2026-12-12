@@ -32,6 +32,10 @@ func RegisterMediaTypes() {
 		Allowed: []string{"image/png", "image/jpeg", "image/webp"},
 	})
 	objectstore.Register(objectstore.MediaType{
+		Name: mediaTypeOffSystemReceipts, MaxBytes: 10 << 20, Image: true,
+		Allowed: []string{"image/png", "image/jpeg", "image/webp", "application/pdf"},
+	})
+	objectstore.Register(objectstore.MediaType{
 		Name: mediaTypeJobAttachments, Public: true, MaxBytes: 512 << 10, Image: true,
 		Allowed: []string{"image/png", "image/jpeg", "image/webp", "application/pdf"},
 	})

@@ -35,6 +35,11 @@ var witnessEligibleActions = map[string]map[string]bool{}
 // canApproveAction reports whether role may complete a step-up for action — the general
 // overrideRoles set, plus any action-specific witness role.
 func canApproveAction(role, action string) bool {
+	// An approval-ladder request (C32) is open to any active staff member's PIN or card; the
+	// ladder then checks that their role approves at the request's current level.
+	if action == approvalRequestAction {
+		return true
+	}
 	if overrideRoles[role] {
 		return true
 	}

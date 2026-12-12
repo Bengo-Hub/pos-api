@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/cashdrawer"
 	"github.com/bengobox/pos-service/internal/ent/cashdrawerevent"
 	"github.com/bengobox/pos-service/internal/ent/posdevicesession"
+	"github.com/bengobox/pos-service/internal/modules/approvals"
 	"github.com/bengobox/pos-service/internal/platform/events"
 )
 
@@ -25,7 +26,12 @@ type DrawerHandler struct {
 	client    *ent.Client
 	publisher *events.Publisher
 	auditSvc  *audit.Service
+	// approvalSvc gates a no-sale drawer open on tills whose limits require approval (C32).
+	approvalSvc *approvals.Service
 }
+
+// SetApprovalService wires per-till cashier limits; nil keeps today's behaviour.
+func (h *DrawerHandler) SetApprovalService(s *approvals.Service) { h.approvalSvc = s }
 
 func NewDrawerHandler(log *zap.Logger, client *ent.Client, publisher *events.Publisher) *DrawerHandler {
 	return &DrawerHandler{log: log, client: client, publisher: publisher}

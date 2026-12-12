@@ -13,6 +13,7 @@ import (
 
 	"github.com/Bengo-Hub/httpware"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
+	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/tender"
 	"github.com/bengobox/pos-service/internal/modules/orders"
@@ -142,7 +143,7 @@ func (h *POSOrderHandler) ImportSales(w http.ResponseWriter, r *http.Request) {
 
 	result := importSalesResult{Results: make([]importSaleRowResult, 0, len(req.Rows))}
 	for _, row := range req.Rows {
-		rr := h.importRow(r.Context(), tid, tenantSlug, outletID, userID, tenderByType, row)
+		rr, _ := h.importRowWith(r.Context(), tid, tenantSlug, outletID, userID, tenderByType, row, importRowOptions{})
 		switch rr.Status {
 		case "imported":
 			result.Imported++
@@ -158,25 +159,44 @@ func (h *POSOrderHandler) ImportSales(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, result)
 }
 
-func (h *POSOrderHandler) importRow(
+// importRowOptions lets another flow post sales through the import path. The zero value is the
+// historical import: "import:" references and no live side effects.
+type importRowOptions struct {
+	// ClientRefPrefix replaces "import:" in the client_reference (the idempotency anchor).
+	ClientRefPrefix string
+	// Source is the order source; "" keeps "import".
+	Source string
+	// ExtraMeta is merged into the order metadata.
+	ExtraMeta map[string]any
+	// Finalize, when set, runs after the order is completed so the sale posts live (stock, GL,
+	// loyalty) on its business date, as off-system receipts need (C11).
+	Finalize func(ctx context.Context, order *ent.POSOrder)
+}
+
+func (h *POSOrderHandler) importRowWith(
 	ctx context.Context,
 	tid uuid.UUID,
 	tenantSlug string,
 	outletID, userID uuid.UUID,
 	tenderByType map[string]uuid.UUID,
 	row importSaleRow,
-) importSaleRowResult {
+	opts importRowOptions,
+) (importSaleRowResult, *ent.POSOrder) {
 	rr := importSaleRowResult{ExternalRef: row.ExternalRef, Status: "failed"}
 	if strings.TrimSpace(row.ExternalRef) == "" {
 		rr.Error = "external_ref is required (the old system's invoice number)"
-		return rr
+		return rr, nil
 	}
 	if len(row.Lines) == 0 {
 		rr.Error = "at least one line is required"
-		return rr
+		return rr, nil
 	}
 
-	clientRef := "import:" + strings.TrimSpace(row.ExternalRef)
+	prefix := opts.ClientRefPrefix
+	if prefix == "" {
+		prefix = "import:"
+	}
+	clientRef := prefix + strings.TrimSpace(row.ExternalRef)
 
 	// Replay detection BEFORE creating: CreateOrder get-or-creates on client_reference,
 	// so an existing order means this row was already imported.
@@ -185,14 +205,14 @@ func (h *POSOrderHandler) importRow(
 		Only(ctx); err == nil && existing != nil {
 		rr.Status = "skipped"
 		rr.OrderNumber = existing.OrderNumber
-		return rr
+		return rr, existing
 	}
 
 	lines := make([]orders.OrderLineInput, 0, len(row.Lines))
 	for _, l := range row.Lines {
 		if l.Quantity <= 0 {
 			rr.Error = fmt.Sprintf("line %q: quantity must be positive", l.SKU)
-			return rr
+			return rr, nil
 		}
 		itemID := uuid.Nil
 		if l.CatalogItemID != "" {
@@ -228,6 +248,13 @@ func (h *POSOrderHandler) importRow(
 	if row.PaymentMethod != "" {
 		meta["payment_method"] = strings.ToLower(strings.TrimSpace(row.PaymentMethod))
 	}
+	for k, v := range opts.ExtraMeta {
+		meta[k] = v
+	}
+	source := opts.Source
+	if source == "" {
+		source = "import"
+	}
 
 	order, err := h.orderSvc.CreateOrder(ctx, orders.CreateOrderRequest{
 		TenantID:        tid,
@@ -237,17 +264,17 @@ func (h *POSOrderHandler) importRow(
 		ClientReference: clientRef,
 		// Currency omitted — CreateOrder resolves the outlet's configured currency
 		// (OutletSetting.currency) when the request doesn't specify one.
-		Lines:           lines,
-		Metadata:        meta,
-		OrderSubtype:    "retail",
-		CustomerPhone:   row.CustomerPhone,
-		CustomerName:    row.CustomerName,
-		DiscountAmount:  row.Discount,
-		Source:          "import",
+		Lines:          lines,
+		Metadata:       meta,
+		OrderSubtype:   "retail",
+		CustomerPhone:  row.CustomerPhone,
+		CustomerName:   row.CustomerName,
+		DiscountAmount: row.Discount,
+		Source:         source,
 	})
 	if err != nil {
 		rr.Error = err.Error()
-		return rr
+		return rr, nil
 	}
 
 	// Historical completion — direct row updates, deliberately NOT the payment/completion
@@ -257,13 +284,19 @@ func (h *POSOrderHandler) importRow(
 		upd = upd.SetBusinessDate(saleDate)
 	}
 	method := strings.ToLower(strings.TrimSpace(row.PaymentMethod))
+	// A live-posted credit line (off-system receipts) stays owed; the historical import keeps
+	// treating every named method as paid, as before.
+	if opts.Finalize != nil && method == "on_account" {
+		method = ""
+	}
 	if method != "" {
 		upd = upd.SetPaidTotal(order.TotalAmount)
 	}
-	if _, err := upd.Save(ctx); err != nil {
+	saved, err := upd.Save(ctx)
+	if err != nil {
 		rr.Error = "order created but completion failed: " + err.Error()
 		rr.OrderNumber = order.OrderNumber
-		return rr
+		return rr, order
 	}
 	if method != "" {
 		if tenderID, ok := tenderByType[method]; ok {
@@ -286,7 +319,10 @@ func (h *POSOrderHandler) importRow(
 		}
 	}
 
+	if opts.Finalize != nil {
+		opts.Finalize(ctx, saved)
+	}
 	rr.Status = "imported"
 	rr.OrderNumber = order.OrderNumber
-	return rr
+	return rr, saved
 }
