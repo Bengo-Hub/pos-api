@@ -2252,6 +2252,32 @@ func (h *CatalogHandler) GetItemStock(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, stock)
 }
 
+// GetItemAlternatives handles GET /{tenantID}/pos/catalog/items/{id}/alternatives (C37): the items
+// the till can sell in place of this one, with their stock at the outlet. inventory-api owns the
+// link and the tenant setting; when it is off, unreachable or unsure, the till sees none.
+func (h *CatalogHandler) GetItemAlternatives(w http.ResponseWriter, r *http.Request) {
+	itemID := chi.URLParam(r, "id")
+	if itemID == "" {
+		jsonError(w, "item id required", http.StatusBadRequest)
+		return
+	}
+	none := map[string]any{"enabled": false, "items": []any{}}
+	tenantSlug := httpware.GetTenantSlug(r.Context())
+	url := fmt.Sprintf("%s/v1/%s/inventory/items/%s/alternatives", inventoryURL(), tenantSlug, itemID)
+	body, err := doInventoryGET(r.Context(), url, r.Header.Get("X-Outlet-ID"))
+	if err != nil {
+		h.log.Warn("inventory-api alternatives fetch failed", zap.Error(err), zap.String("item_id", itemID))
+		jsonOK(w, none)
+		return
+	}
+	var out map[string]any
+	if err := json.Unmarshal(body, &out); err != nil {
+		jsonOK(w, none)
+		return
+	}
+	jsonOK(w, out)
+}
+
 // CreateCatalogItem handles POST /{tenantID}/pos/catalog/items — creates a POS price override.
 func (h *CatalogHandler) CreateCatalogItem(w http.ResponseWriter, r *http.Request) {
 	tid, err := parseTenantUUID(r)
