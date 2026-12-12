@@ -227,6 +227,7 @@ These are non-negotiable for any Kenyan deployment. Missing any of these makes t
 | [11](sprints/sprint-11-reporting-analytics.md) | Reporting — Sales/Refund/Daily KPIs | ✅ Core KPIs delivered | All verticals |
 | [12](sprints/sprint-12-integrations-webhooks.md) | Webhook CRUD | 🟡 Subscription CRUD delivered; delivery worker missing | All verticals |
 | [13](sprints/sprint-13-ordering-kds-integration.md) | Online Order Pickup Endpoints | 🟡 Pickup endpoints delivered; NATS KDS subscriber missing | Restaurant, bar, hotel |
+| [Cash control](sprints/sprint-cash-control-and-offline-hardening.md) | Offline hardening (C13), cashier limits and approval ladder (C32), off-system receipts (C11), paybill invoice reference (C12); backlog `codevertex-private-docs/shared-docs-internal/backlog/2026-12-cash-control-commerce-backlog.md`, proposal `codevertex-private-docs/winstar-proposal/Winstar-Proposal-Codevertex.pdf` | 🟡 Built; C10 and C37 open | All verticals |
 
 ### pos-ui Sprints
 
