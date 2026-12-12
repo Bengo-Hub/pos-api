@@ -1344,6 +1344,25 @@ func (c *Client) ClaimC2BPayment(ctx context.Context, tenantSlug, transID, posOr
 	return *resp, nil
 }
 
+// C2BAccountRoute registers a paybill account reference with treasury. A C2B confirmation carrying
+// it on one of the tenant's own paybills is announced back (treasury.c2b.payment_routed) instead
+// of waiting in the inbox for a cashier.
+type C2BAccountRoute struct {
+	AccountRef    string `json:"account_ref"`
+	Shortcode     string `json:"shortcode,omitempty"`
+	SourceService string `json:"source_service"`
+	ReferenceType string `json:"reference_type"`
+	ReferenceID   string `json:"reference_id"`
+	Status        string `json:"status,omitempty"` // "" (active) | disabled
+}
+
+// UpsertC2BAccountRoute registers or updates a route (S2S).
+func (c *Client) UpsertC2BAccountRoute(ctx context.Context, tenantSlug string, route C2BAccountRoute) error {
+	url := fmt.Sprintf("%s/api/v1/s2s/%s/c2b/account-routes", c.baseURL, tenantSlug)
+	_, err := doRequest[json.RawMessage](ctx, c.httpClient, http.MethodPost, url, c.apiKey, route)
+	return err
+}
+
 // SimulateC2BPayment triggers treasury-api's sandbox-only C2B simulation (Safaricom's own
 // "Simulate C2B Payment" API) — lets a cashier test the POS terminal's C2B matcher without a real
 // phone, since sandbox shortcodes don't exist on the production M-Pesa network. treasury-api

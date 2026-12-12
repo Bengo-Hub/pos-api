@@ -86,6 +86,9 @@ func (s *TreasurySubscriber) SubscribeToTreasuryEvents(nc *nats.Conn) error {
 	if err := s.subscribeCustomerDeleted(js); err != nil {
 		return err
 	}
+	if err := s.subscribeC2BPaymentRouted(js); err != nil {
+		return err
+	}
 
 	s.log.Info("treasury event subscriptions registered")
 	return nil

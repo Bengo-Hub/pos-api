@@ -631,6 +631,15 @@ func BuildReceiptView(order *ent.POSOrder, lines []*ent.POSOrderLine, outlet *en
 	// every other document type built in this package (see receiptview_outlet.go).
 	applyOutletContext(&v, outlet, setting, opts.TenantName)
 
+	// A credit sale's paybill account reference (C12): the customer pays with it and the payment
+	// settles this sale, so it replaces the outlet's generic account number.
+	if ref, ok := order.Metadata["paybill_account_ref"].(string); ok && ref != "" {
+		if v.PaymentMethods == nil {
+			v.PaymentMethods = &ReceiptPaymentMethods{}
+		}
+		v.PaymentMethods.MpesaAccountRef = ref
+	}
+
 	return v
 }
 
