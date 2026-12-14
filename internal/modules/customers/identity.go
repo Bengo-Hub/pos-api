@@ -86,12 +86,21 @@ func RejectionMessage(err error) (string, bool) {
 // timeout, returns the local identity with a nil CrmContactID and no error, so the caller can
 // still save its record.
 func (r *Resolver) Link(ctx context.Context, tenantID uuid.UUID, phone, email, name string) (Identity, error) {
-	return r.LinkWithBirthday(ctx, tenantID, phone, email, name, "")
+	return r.LinkWith(ctx, tenantID, phone, email, name, LinkExtras{})
 }
 
-// LinkWithBirthday is Link that also hands the CRM an optional birthday ("DD/MM",
-// "DD/MM/YYYY" and so on). The CRM owns it and sets it only on a contact that has none.
-func (r *Resolver) LinkWithBirthday(ctx context.Context, tenantID uuid.UUID, phone, email, name, birthday string) (Identity, error) {
+// LinkExtras are optional details Link hands the CRM along with the identity.
+type LinkExtras struct {
+	// Birthday is "DD/MM", "DD/MM/YYYY" and so on. The CRM owns it and sets it only on a
+	// contact that has none.
+	Birthday string
+	// Consent records the customer's terms acceptance and marketing choice. nil leaves the
+	// contact's consent as it is; the CRM never re-subscribes someone who opted out.
+	Consent *crm.Consent
+}
+
+// LinkWith is Link with the optional extras.
+func (r *Resolver) LinkWith(ctx context.Context, tenantID uuid.UUID, phone, email, name string, extras LinkExtras) (Identity, error) {
 	local := Identity{
 		Phone: NormalisePhone(phone),
 		Name:  strings.TrimSpace(name),
@@ -113,7 +122,8 @@ func (r *Resolver) LinkWithBirthday(ctx context.Context, tenantID uuid.UUID, pho
 		Email:     local.Email,
 		FirstName: first,
 		LastName:  last,
-		Birthday:  strings.TrimSpace(birthday),
+		Birthday:  strings.TrimSpace(extras.Birthday),
+		Consent:   extras.Consent,
 	})
 	if err != nil {
 		if _, rejected := RejectionMessage(err); rejected {

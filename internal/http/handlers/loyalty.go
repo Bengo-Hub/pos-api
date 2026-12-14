@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Bengo-Hub/pagination"
+	"github.com/Bengo-Hub/shared-service-client/crm"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -332,6 +333,11 @@ func (h *LoyaltyHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 		ProgramID     *string `json:"program_id"`
 		// Optional "DD/MM" or "DD/MM/YYYY", stored only in the CRM.
 		Birthday string `json:"birthday"`
+		// TermsAccepted is the cashier's tick that the customer agreed to the business's terms
+		// and to receive updates and offers (owner, 14 December 2026). Ticked: the CRM records
+		// the terms and turns on email and SMS/WhatsApp. Unticked: receipts and order notices
+		// only, which never need consent.
+		TermsAccepted bool `json:"terms_accepted"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
@@ -375,7 +381,11 @@ func (h *LoyaltyHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Link to the CRM first, so the account is stored with its contact id and the CRM's
 	// view of name, phone and email. A CRM outage still creates the account unlinked.
-	ident, linkErr := h.customers.LinkWithBirthday(r.Context(), tid, body.CustomerPhone, body.CustomerEmail, body.CustomerName, body.Birthday)
+	extras := customers.LinkExtras{Birthday: body.Birthday}
+	if body.TermsAccepted {
+		extras.Consent = &crm.Consent{Source: "pos", Marketing: true}
+	}
+	ident, linkErr := h.customers.LinkWith(r.Context(), tid, body.CustomerPhone, body.CustomerEmail, body.CustomerName, extras)
 	if linkErr != nil {
 		if msg, rejected := customers.RejectionMessage(linkErr); rejected {
 			jsonError(w, msg, http.StatusBadRequest)
