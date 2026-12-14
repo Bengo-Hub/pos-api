@@ -86,6 +86,12 @@ func RejectionMessage(err error) (string, bool) {
 // timeout, returns the local identity with a nil CrmContactID and no error, so the caller can
 // still save its record.
 func (r *Resolver) Link(ctx context.Context, tenantID uuid.UUID, phone, email, name string) (Identity, error) {
+	return r.LinkWithBirthday(ctx, tenantID, phone, email, name, "")
+}
+
+// LinkWithBirthday is Link that also hands the CRM an optional birthday ("DD/MM",
+// "DD/MM/YYYY" and so on). The CRM owns it and sets it only on a contact that has none.
+func (r *Resolver) LinkWithBirthday(ctx context.Context, tenantID uuid.UUID, phone, email, name, birthday string) (Identity, error) {
 	local := Identity{
 		Phone: NormalisePhone(phone),
 		Name:  strings.TrimSpace(name),
@@ -107,6 +113,7 @@ func (r *Resolver) Link(ctx context.Context, tenantID uuid.UUID, phone, email, n
 		Email:     local.Email,
 		FirstName: first,
 		LastName:  last,
+		Birthday:  strings.TrimSpace(birthday),
 	})
 	if err != nil {
 		if _, rejected := RejectionMessage(err); rejected {

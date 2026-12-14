@@ -18,6 +18,8 @@ github.com/Bengo-Hub/shared-ratelimit v0.3.1 h1:Tz+3QYZgDLzKv6wDQJBA1148Q2390z5M
 github.com/Bengo-Hub/shared-ratelimit v0.3.1/go.mod h1:mgs0NgS1jIpo83IrDHgd5k50660jH3TB8HKs29F+nm0=
 github.com/Bengo-Hub/shared-service-client v0.5.0 h1:ilXESAzfMdImnSy298Q0SGRzcD6YBDHpRRNnNuunz0M=
 github.com/Bengo-Hub/shared-service-client v0.5.0/go.mod h1:mvQBktWI0abHtw9lGBxxAAuHVNTluiqyv20fMhjKAIU=
+github.com/Bengo-Hub/shared-service-client v0.7.0 h1:7EJTgftzzFr33o5qSBuIiYBHcj3Du7RSbTC9QA06ZTw=
+github.com/Bengo-Hub/shared-service-client v0.7.0/go.mod h1:mvQBktWI0abHtw9lGBxxAAuHVNTluiqyv20fMhjKAIU=
 github.com/DATA-DOG/go-sqlmock v1.5.0 h1:Shsta01QNfFxHCfpW6YH2STWB0MudeXXEWMr20OEh60=
 github.com/DATA-DOG/go-sqlmock v1.5.0/go.mod h1:f/Ixk793poVmq4qj/V1dPUg2JEAKC73Q5eFN3EC/SaM=
 github.com/KyleBanks/depth v1.2.1 h1:5h8fQADFrWtarTdtDudMmGsC7GPbOAu6RVB3ffsVFHc=

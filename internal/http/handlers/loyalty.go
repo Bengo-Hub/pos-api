@@ -330,6 +330,8 @@ func (h *LoyaltyHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 		CustomerEmail string  `json:"customer_email"`
 		CustomerID    *string `json:"customer_id"`
 		ProgramID     *string `json:"program_id"`
+		// Optional "DD/MM" or "DD/MM/YYYY", stored only in the CRM.
+		Birthday string `json:"birthday"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
@@ -373,7 +375,7 @@ func (h *LoyaltyHandler) CreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Link to the CRM first, so the account is stored with its contact id and the CRM's
 	// view of name, phone and email. A CRM outage still creates the account unlinked.
-	ident, linkErr := h.customers.Link(r.Context(), tid, body.CustomerPhone, body.CustomerEmail, body.CustomerName)
+	ident, linkErr := h.customers.LinkWithBirthday(r.Context(), tid, body.CustomerPhone, body.CustomerEmail, body.CustomerName, body.Birthday)
 	if linkErr != nil {
 		if msg, rejected := customers.RejectionMessage(linkErr); rejected {
 			jsonError(w, msg, http.StatusBadRequest)
