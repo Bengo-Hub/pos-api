@@ -894,6 +894,10 @@ func (h *ReportPDFHandler) ShiftReportPDF(w http.ResponseWriter, r *http.Request
 			{Label: "Variance", Value: fmtAmount(variance), Bold: true, Rule: true},
 		}},
 	}
+	// Close-of-day deposit instruction (C10), only when treasury gave one at close.
+	if pairs := depositInstructionPairs(session.Metadata); len(pairs) > 0 {
+		report.Sections = append(report.Sections, docs.Section{Kind: docs.SectionKeyValue, Title: "Deposit Instruction", Pairs: pairs})
+	}
 	h.write(w, r, report, "shift-report")
 }
 

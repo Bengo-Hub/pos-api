@@ -19,6 +19,7 @@ import (
 	enthelditem "github.com/bengobox/pos-service/internal/ent/helditem"
 	"github.com/bengobox/pos-service/internal/ent/posdevicesession"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
+	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
 	"github.com/bengobox/pos-service/internal/modules/shifts"
 	"github.com/bengobox/pos-service/internal/platform/events"
 	"github.com/bengobox/pos-service/internal/platform/subscriptions"
@@ -33,7 +34,12 @@ type DeviceHandler struct {
 	log    *zap.Logger
 	client *ent.Client
 	pub    *events.Publisher
+	// cashControl fetches the close-of-day deposit instruction (C10); nil closes as before.
+	cashControl *cashcontrol.Client
 }
+
+// SetCashControl wires treasury's deposit instruction into the shift close (C10).
+func (h *DeviceHandler) SetCashControl(c *cashcontrol.Client) { h.cashControl = c }
 
 func NewDeviceHandler(log *zap.Logger, client *ent.Client) *DeviceHandler {
 	return &DeviceHandler{log: log, client: client}
@@ -361,6 +367,15 @@ func (h *DeviceHandler) CloseSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The variance reason (treasury's C6 code) rides in metadata; keep it to a code's shape.
+	if raw, ok := input.Metadata[varianceReasonKey].(string); ok {
+		if code := cleanReasonCode(raw); code != "" {
+			input.Metadata[varianceReasonKey] = code
+		} else {
+			delete(input.Metadata, varianceReasonKey)
+		}
+	}
+
 	// Close via the SINGLE shared close path (same code the auto-end worker uses).
 	// The conditional update inside shifts.CloseSession is HA race-safe.
 	closingFloat := input.ClosingFloat
@@ -381,10 +396,36 @@ func (h *DeviceHandler) CloseSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	variance := closingFloat - expectedCash
+
+	// Close-of-day deposit instruction (C10) for the till's outlet: kept on the shift (the printed
+	// shift report shows it) and returned to the close screen. None when the feature is off or
+	// treasury cannot answer; the close itself is already done.
+	var instruction map[string]any
+	if dev, derr := h.client.POSDevice.Get(r.Context(), session.DeviceID); derr == nil {
+		at := time.Now()
+		if updated.ClosedAt != nil {
+			at = *updated.ClosedAt
+		}
+		instruction = closeDepositInstruction(r, h.client, h.cashControl, dev.OutletID, at)
+	}
+	if instruction != nil {
+		meta := map[string]any{}
+		for k, v := range updated.Metadata {
+			meta[k] = v
+		}
+		meta[depositInstructionKey] = instruction
+		if saved, serr := updated.Update().SetMetadata(meta).Save(r.Context()); serr == nil {
+			updated = saved
+		} else {
+			h.log.Warn("shift close: deposit instruction not stored", zap.Error(serr))
+		}
+	}
+
 	jsonOK(w, map[string]any{
-		"session":       updated,
-		"expected_cash": expectedCash,
-		"variance":      variance,
+		"session":             updated,
+		"expected_cash":       expectedCash,
+		"variance":            variance,
+		"deposit_instruction": instruction,
 	})
 }
 

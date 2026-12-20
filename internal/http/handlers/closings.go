@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Bengo-Hub/pagination"
@@ -17,13 +18,19 @@ import (
 	enthelditem "github.com/bengobox/pos-service/internal/ent/helditem"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/posrefund"
+	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
 )
 
 // DailyClosingHandler handles end-of-day reconciliation endpoints.
 type DailyClosingHandler struct {
 	log    *zap.Logger
 	client *ent.Client
+	// cashControl fetches the close-of-day deposit instruction (C10); nil closes as before.
+	cashControl *cashcontrol.Client
 }
+
+// SetCashControl wires treasury's deposit instruction into the day close (C10).
+func (h *DailyClosingHandler) SetCashControl(c *cashcontrol.Client) { h.cashControl = c }
 
 func NewDailyClosingHandler(log *zap.Logger, client *ent.Client) *DailyClosingHandler {
 	return &DailyClosingHandler{log: log, client: client}
@@ -33,6 +40,8 @@ type closeDayInput struct {
 	OutletID   string  `json:"outlet_id"`
 	CashActual float64 `json:"cash_actual"`
 	Notes      string  `json:"notes"`
+	// VarianceReasonCode is treasury's C6 reason for the day's cash difference (optional).
+	VarianceReasonCode string `json:"variance_reason_code,omitempty"`
 }
 
 // CloseDayHandler handles POST /{tenantID}/pos/outlets/{outletID}/daily-close
@@ -195,8 +204,14 @@ func (h *DailyClosingHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 		SetStatus("closed").
 		SetDrawerIds(drawerIDs)
 
-	if input.Notes != "" {
-		create = create.SetNotes(input.Notes)
+	notes := input.Notes
+	reasonCode := cleanReasonCode(input.VarianceReasonCode)
+	if reasonCode != "" {
+		// The closing has no metadata column; the code is kept at the head of the notes.
+		notes = strings.TrimSpace("[" + varianceReasonKey + ":" + reasonCode + "] " + notes)
+	}
+	if notes != "" {
+		create = create.SetNotes(notes)
 	}
 	if closedBy != nil {
 		create = create.SetClosedBy(*closedBy)
@@ -231,8 +246,13 @@ func (h *DailyClosingHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 		h.log.Warn("daily close: kds station breakdown failed", zap.Error(sbErr))
 	}
 
+	// Close-of-day deposit instruction (C10). None when the feature is off or treasury cannot answer.
+	instruction := closeDepositInstruction(r, h.client, h.cashControl, outletID, now)
+
 	jsonOK(w, map[string]any{
 		"closing":                closing,
+		"deposit_instruction":    instruction,
+		"variance_reason_code":   reasonCode,
 		"outstanding_held_items": outstandingHeld,
 		"station_breakdown":      stationBreakdown,
 		"breakdown": map[string]float64{

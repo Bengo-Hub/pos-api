@@ -35,6 +35,7 @@ import (
 	handlers "github.com/bengobox/pos-service/internal/http/handlers"
 	router "github.com/bengobox/pos-service/internal/http/router"
 	"github.com/bengobox/pos-service/internal/modules/approvals"
+	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
 	catalogmodule "github.com/bengobox/pos-service/internal/modules/catalog"
 	"github.com/bengobox/pos-service/internal/modules/customers"
 	"github.com/bengobox/pos-service/internal/modules/documents"
@@ -393,6 +394,9 @@ func New(ctx context.Context) (*App, error) {
 	if err := tenantconfig.EnsurePlatformDefaults(context.Background(), entClient); err != nil {
 		log.Warn("tenant settings: platform defaults not seeded", zap.Error(err))
 	}
+	// Close-of-day deposit instruction and variance reasons from treasury (C10, C6). A close waits
+	// at most a few seconds (retries included) and goes ahead without them on any failure.
+	cashControlClient := cashcontrol.NewClient(cfg.Treasury.ServiceURL, cfg.Treasury.InternalServiceKey, 6*time.Second, log)
 
 	// Create HTTP handlers
 	orderHandler := handlers.NewPOSOrderHandler(log, entClient, orderSvc, subsClient)
@@ -427,6 +431,7 @@ func New(ctx context.Context) (*App, error) {
 	drawerHandler := handlers.NewDrawerHandler(log, entClient, drawerPublisher)
 	drawerHandler.SetAuditService(auditSvc)
 	drawerHandler.SetApprovalService(approvalSvc)
+	drawerHandler.SetCashControl(cashControlClient)
 	barTabHandler := handlers.NewBarTabHandler(log, entClient)
 	promotionHandler := handlers.NewPromotionHandler(log, entClient, promoSvc)
 	// Storefront-banner feature gate (subscriptions.FeatureStorefrontBanner) — enforced inline
@@ -449,6 +454,7 @@ func New(ctx context.Context) (*App, error) {
 	kdsHandler.Hub().SetRelay(relay)
 	kdsHub := kdsHandler.Hub()
 	deviceHandler := handlers.NewDeviceHandler(log, entClient)
+	deviceHandler.SetCashControl(cashControlClient)
 	if pub := orderSvc.GetPublisher(); pub != nil {
 		deviceHandler.SetPublisher(pub)
 	}
@@ -574,6 +580,7 @@ func New(ctx context.Context) (*App, error) {
 
 	// ERP: daily closings + returns
 	closingHandler := handlers.NewDailyClosingHandler(log, entClient)
+	closingHandler.SetCashControl(cashControlClient)
 	var returnEventPub *events.Publisher
 	if pub := orderSvc.GetPublisher(); pub != nil {
 		returnEventPub = pub
@@ -924,6 +931,7 @@ func New(ctx context.Context) (*App, error) {
 		loyaltyMergeHandler,
 		handlers.NewApprovalRequestHandler(log, entClient, approvalSvc, terminalJWTSecret).RegisterRoutes,
 		handlers.NewTenantSettingsHandler(log, entClient, auditSvc).RegisterRoutes,
+		handlers.NewCashControlHandler(log, cashControlClient).RegisterRoutes,
 		handlers.NewOffSystemSheetHandler(log, entClient, orderHandler, mediaStore, auditSvc, rbacSvc, paymentSvc.PublishSaleFinalized).RegisterRoutes)
 
 	httpServer := &http.Server{

@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/cashdrawerevent"
 	"github.com/bengobox/pos-service/internal/ent/posdevicesession"
 	"github.com/bengobox/pos-service/internal/modules/approvals"
+	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
 	"github.com/bengobox/pos-service/internal/platform/events"
 )
 
@@ -28,7 +29,12 @@ type DrawerHandler struct {
 	auditSvc  *audit.Service
 	// approvalSvc gates a no-sale drawer open on tills whose limits require approval (C32).
 	approvalSvc *approvals.Service
+	// cashControl fetches the close-of-day deposit instruction (C10); nil closes as before.
+	cashControl *cashcontrol.Client
 }
+
+// SetCashControl wires treasury's deposit instruction into the drawer close (C10).
+func (h *DrawerHandler) SetCashControl(c *cashcontrol.Client) { h.cashControl = c }
 
 // SetApprovalService wires per-till cashier limits; nil keeps today's behaviour.
 func (h *DrawerHandler) SetApprovalService(s *approvals.Service) { h.approvalSvc = s }
@@ -130,6 +136,8 @@ func (h *DrawerHandler) GetCurrentDrawer(w http.ResponseWriter, r *http.Request)
 
 type closeDrawerInput struct {
 	EndingCash float64 `json:"endingCash"`
+	// VarianceReasonCode is treasury's C6 reason for a counted-cash difference (optional).
+	VarianceReasonCode string `json:"varianceReasonCode,omitempty"`
 }
 
 // CloseDrawer handles POST /{tenantID}/pos/drawers/{id}/close
@@ -180,14 +188,38 @@ func (h *DrawerHandler) CloseDrawer(w http.ResponseWriter, r *http.Request) {
 	variance := input.EndingCash - expectedCash
 
 	now := time.Now()
-	updated, err := drawer.Update().
+	upd := drawer.Update().
 		SetEndingCash(input.EndingCash).
 		SetStatus("closed").
-		SetClosedAt(now).
-		Save(r.Context())
+		SetClosedAt(now)
+	if code := cleanReasonCode(input.VarianceReasonCode); code != "" {
+		meta := map[string]any{}
+		for k, v := range drawer.Metadata {
+			meta[k] = v
+		}
+		meta[varianceReasonKey] = code
+		upd = upd.SetMetadata(meta)
+	}
+	updated, err := upd.Save(r.Context())
 	if err != nil {
 		jsonError(w, "close failed", http.StatusInternalServerError)
 		return
+	}
+
+	// Close-of-day deposit instruction (C10): kept on the drawer and returned to the till. Without
+	// one (feature off, treasury down) the close is exactly as before.
+	instruction := closeDepositInstruction(r, h.client, h.cashControl, updated.OutletID, now)
+	if instruction != nil {
+		meta := map[string]any{}
+		for k, v := range updated.Metadata {
+			meta[k] = v
+		}
+		meta[depositInstructionKey] = instruction
+		if saved, serr := updated.Update().SetMetadata(meta).Save(r.Context()); serr == nil {
+			updated = saved
+		} else {
+			h.log.Warn("drawer close: deposit instruction not stored", zap.Error(serr))
+		}
 	}
 
 	if h.publisher != nil {
@@ -210,7 +242,8 @@ func (h *DrawerHandler) CloseDrawer(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonOK(w, map[string]any{
-		"drawer": updated,
+		"drawer":              updated,
+		"deposit_instruction": instruction,
 		"breakdown": map[string]float64{
 			"starting_cash": drawer.StartingCash,
 			"pay_ins":       payIns,
