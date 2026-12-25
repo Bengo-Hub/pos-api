@@ -123,6 +123,9 @@ type inventoryProxyItem struct {
 	MinSellingPrice *float64 `json:"min_selling_price,omitempty"` // hard floor enforced at sale
 	MaxSellingPrice *float64 `json:"max_selling_price,omitempty"` // hard ceiling enforced at sale
 	OnHand          *float64 `json:"on_hand,omitempty"`           // stock on hand from inventory balances (StockBadge)
+	// AvailableWithPacks is set on a loose item linked to a pack (break_bulk): its own stock plus
+	// what the sealed packs open into. A sale opens packs by itself, so the till shows both.
+	AvailableWithPacks *float64 `json:"available_with_packs,omitempty"`
 	// Recipe-costing fields (added 2026-06-01)
 	SellingPrice   *float64 `json:"selling_price,omitempty"`
 	FoodCostPct    *float64 `json:"food_cost_pct,omitempty"`
@@ -986,6 +989,9 @@ type catalogItemDTO struct {
 	TotalCapacity  *int
 	BookedCapacity *int
 	StockQuantity  *float64
+	// StockWithPacks is StockQuantity plus what the item's sealed packs open into (break_bulk),
+	// nil for an item not sold loose from a pack. Display only, like StockQuantity.
+	StockWithPacks *float64
 	// Selling-price guardrails sourced from inventory — the terminal enforces the band and
 	// pos-api hard-blocks out-of-band sale prices (manager override required).
 	MinSellingPrice *float64
@@ -1594,6 +1600,7 @@ func (h *CatalogHandler) assembleMenuItems(
 			TotalCapacity:           item.TotalCapacity,
 			BookedCapacity:          item.BookedCapacity,
 			StockQuantity:           item.OnHand,
+			StockWithPacks:          item.AvailableWithPacks,
 			MinSellingPrice:         item.MinSellingPrice,
 			MaxSellingPrice:         item.MaxSellingPrice,
 			// Supplier cost (for the manager-only cart cost/margin columns). Prefer the explicit
@@ -1749,6 +1756,7 @@ func catalogItemToMapBase(item catalogItemDTO, outletID *uuid.UUID) map[string]a
 		"total_capacity":    item.TotalCapacity,
 		"booked_capacity":   item.BookedCapacity,
 		"stock_quantity":    item.StockQuantity,
+		"stock_with_packs":  item.StockWithPacks,
 		"min_selling_price": item.MinSellingPrice,
 		"max_selling_price": item.MaxSellingPrice,
 		// Stock unit abbreviation (e.g. "ml", "kg") — lets the terminal allow decimal
