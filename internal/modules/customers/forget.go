@@ -124,6 +124,13 @@ func mergedFromContact(contactID uuid.UUID) predicate.LoyaltyAccount {
 	})
 }
 
+// PhoneSpellings returns every common spelling of the phones (0712..., 254712..., +254712...),
+// so a query can match orders whose customer_phone was keyed in any of them.
+func PhoneSpellings(phones []string) []string {
+	all, _ := phoneSpellings(phones)
+	return all
+}
+
 // phoneSpellings returns every common spelling of the phones (see lookupSpellings) and the
 // E.164 forms of those that normalise.
 func phoneSpellings(phones []string) ([]string, map[string]bool) {

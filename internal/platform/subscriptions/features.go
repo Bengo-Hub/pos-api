@@ -12,9 +12,9 @@ const (
 	FeatureLoyalty         = "loyalty_program"
 	// FeatureLogistics gates what pos-api asks logistics-api for: delivery quotes and areas, riders
 	// and dispatching a sale. Tier 1 PowerSuite has no logistics.
-	FeatureLogistics = "basic_logistics_access"
-	FeatureOnlineOrdering  = "online_ordering"
-	FeatureShiftReports    = "shift_reports"
+	FeatureLogistics      = "basic_logistics_access"
+	FeatureOnlineOrdering = "online_ordering"
+	FeatureShiftReports   = "shift_reports"
 	// FeatureFacilityBooking gates bookable-space management (co-working desks, conference/
 	// meeting rooms) — sell + capacity-manage a Facility from the till. Seeded on POS_HOSP_PRO
 	// and up (cmd/seed/plans_pos_lines.go); Starter does not include it. Deliberately decoupled
@@ -36,6 +36,9 @@ const (
 	// one payload. Seeded on POWERSUITE_{HOSP|DUKA|DAWA}_{PRO|GOLD} in subscriptions-api
 	// (cmd/seed/plans_powersuite_usecase.go); deliberately absent from BASIC.
 	FeatureStorefrontBanner = "storefront_banner"
+	// FeatureYearRecap gates the Year in Review (business, outlet and staff recaps). It is on
+	// every plan, Basic included, so the gate only matters for a plan built without it.
+	FeatureYearRecap = "year_recap"
 )
 
 // Structural plan-limit keys (hard-block, no overage — require a plan upgrade).

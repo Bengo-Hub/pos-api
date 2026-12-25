@@ -59,6 +59,7 @@ import (
 	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	treasurymodule "github.com/bengobox/pos-service/internal/modules/treasury"
 	webhookmodule "github.com/bengobox/pos-service/internal/modules/webhooks"
+	"github.com/bengobox/pos-service/internal/modules/yearrecap"
 	"github.com/bengobox/pos-service/internal/platform/database"
 	"github.com/bengobox/pos-service/internal/platform/erp"
 	"github.com/bengobox/pos-service/internal/platform/events"
@@ -654,6 +655,15 @@ func New(ctx context.Context) (*App, error) {
 	// Dashboard KPI summary applies the same per-cashier scoping as the order list/export.
 	reportsHandler.SetRBAC(rbacSvc)
 
+	// Year in Review: computed from the sales on request (read replica when configured) and
+	// kept in Redis; no snapshot table and no job. MarketFlow reads a customer's year and the
+	// business's year over S2S.
+	recapSvc := yearrecap.NewService(yearrecap.NewStore(readSQLDB), yearrecap.NewEntAccountResolver(entClient),
+		yearrecap.NewEntSettingsStore(entClient, log), sharedcache.New(redisClient, log), log,
+		yearrecap.Options{WaitBudget: cfg.Recap.WaitBudget, ComputeBudget: cfg.Recap.ComputeBudget, MaxConcurrent: cfg.Recap.MaxConcurrent})
+	recapHandler := handlers.NewRecapHandler(log, recapSvc, rbacSvc)
+	reportsHandler.SetRecapS2S(handlers.RecapS2SRoutes{Customer: recapHandler.S2SCustomer, Business: recapHandler.S2SBusiness})
+
 	// Wire RBAC service into identity for JIT role assignment from JWT claims
 	identitySvc.SetRBACService(rbacSvc)
 
@@ -932,7 +942,8 @@ func New(ctx context.Context) (*App, error) {
 		handlers.NewApprovalRequestHandler(log, entClient, approvalSvc, terminalJWTSecret).RegisterRoutes,
 		handlers.NewTenantSettingsHandler(log, entClient, auditSvc).RegisterRoutes,
 		handlers.NewCashControlHandler(log, cashControlClient).RegisterRoutes,
-		handlers.NewOffSystemSheetHandler(log, entClient, orderHandler, mediaStore, auditSvc, rbacSvc, paymentSvc.PublishSaleFinalized).RegisterRoutes)
+		handlers.NewOffSystemSheetHandler(log, entClient, orderHandler, mediaStore, auditSvc, rbacSvc, paymentSvc.PublishSaleFinalized).RegisterRoutes,
+		recapHandler.RegisterRoutes)
 
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", cfg.HTTP.Host, cfg.HTTP.Port),

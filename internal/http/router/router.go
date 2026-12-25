@@ -229,6 +229,18 @@ func New(
 				URLParamName: "tenantID",
 				Required:     true,
 			}))
+			// MarketFlow's Year in Review (a customer's year, and the business's year for the
+			// combined page): the shared service key (X-API-Key), no user JWT, the same path
+			// shape as ordering-backend's /{tenant}/s2s/recap/*.
+			if s2s := reports.RecapS2S(); internalServiceKey != "" {
+				key := requireInternalServiceKey(internalServiceKey)
+				if s2s.Customer != nil {
+					pub.With(key).Get("/{tenantID}/s2s/recap/customer", s2s.Customer)
+				}
+				if s2s.Business != nil {
+					pub.With(key).Get("/{tenantID}/s2s/recap/business", s2s.Business)
+				}
+			}
 			if pinAuth != nil {
 				// Public for the PIN picker, which gets only staff id, name and has_pin. A caller
 				// that sends a token is verified first, and only one signed in to this tenant also

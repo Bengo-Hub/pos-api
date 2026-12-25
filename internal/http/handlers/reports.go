@@ -38,10 +38,31 @@ type ReportsHandler struct {
 	inventory brandResolver
 	rbac      outletmw.PermissionChecker
 	cache     *sharedcache.Aside
+	// recapS2S serves MarketFlow's Year in Review routes; the router mounts them behind the
+	// service key when set.
+	recapS2S RecapS2SRoutes
+}
+
+// RecapS2SRoutes are MarketFlow's Year in Review routes: one customer's year
+// (RecapHandler.S2SCustomer) and the business's year (RecapHandler.S2SBusiness).
+type RecapS2SRoutes struct {
+	Customer http.HandlerFunc
+	Business http.HandlerFunc
 }
 
 // SetCache wires the shared Redis cache used for the dashboard summary (nil disables caching).
 func (h *ReportsHandler) SetCache(c *sharedcache.Aside) { h.cache = c }
+
+// SetRecapS2S wires the Year in Review routes for MarketFlow.
+func (h *ReportsHandler) SetRecapS2S(routes RecapS2SRoutes) { h.recapS2S = routes }
+
+// RecapS2S is MarketFlow's Year in Review routes; a nil field is a route not wired.
+func (h *ReportsHandler) RecapS2S() RecapS2SRoutes {
+	if h == nil {
+		return RecapS2SRoutes{}
+	}
+	return h.recapS2S
+}
 
 // SetRBAC wires the permission checker so GetSummary can scope a cashier's KPI card to their own
 // sales (same ownOrdersScope predicate ListOrders/OrdersSummary already use) instead of always

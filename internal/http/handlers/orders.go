@@ -1396,8 +1396,15 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		input.Metadata = withOfflineReview(input.Metadata, reviewFlags)
 	}
 
+	// The slug keys treasury's tax lookups; the service falls back to the tenant row when the
+	// token carries none (PIN and terminal tokens may not).
+	tenantSlug := ""
+	if claims, ok := authclient.ClaimsFromContext(r.Context()); ok {
+		tenantSlug = claims.GetTenantSlug()
+	}
 	order, err := h.orderSvc.CreateOrder(r.Context(), orders.CreateOrderRequest{
 		TenantID:         tid,
+		TenantSlug:       tenantSlug,
 		OutletID:         outletID,
 		DeviceID:         deviceID,
 		UserID:           userID,

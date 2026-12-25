@@ -581,6 +581,15 @@ type resolvedLineTax struct {
 // own narrower, client-rate-only helper.
 func (s *Service) ResolveLineTaxes(ctx context.Context, tenantID uuid.UUID, tenantSlug string, lines []OrderLineInput, fallback OutletTaxFallback) []resolvedLineTax {
 	out := make([]resolvedLineTax, len(lines))
+	// Treasury is asked under the caller's slug, else the tenant row's (treasuryTenant), looked
+	// up once and only when a line has a code to resolve. Several callers have no slug.
+	treasuryRef, refKnown := "", false
+	tenantRef := func() string {
+		if !refKnown {
+			treasuryRef, refKnown = s.treasuryTenant(ctx, tenantID, tenantSlug), true
+		}
+		return treasuryRef
+	}
 
 	// Batch-load catalog tax defaults for all SKUs (synced from inventory-api ← treasury-api).
 	type lineTaxDefault struct {
@@ -632,7 +641,7 @@ func (s *Service) ResolveLineTaxes(ctx context.Context, tenantID uuid.UUID, tena
 
 		if s.taxResolver != nil && lineTaxCode != "" {
 			r.CodeID = lineTaxCode
-			if tc, resolveErr := s.taxResolver.Resolve(ctx, tenantSlug, lineTaxCode); resolveErr == nil && tc != nil {
+			if tc, resolveErr := s.taxResolver.Resolve(ctx, tenantRef(), lineTaxCode); resolveErr == nil && tc != nil {
 				r.Rate = tc.Rate
 				r.KRACode = tc.KRACode
 				r.Amount, _ = ComputeLineTax(lineTotal, r.Rate, r.Inclusive)
@@ -651,7 +660,7 @@ func (s *Service) ResolveLineTaxes(ctx context.Context, tenantID uuid.UUID, tena
 		// so the payable matches the till. Its treasury code first, resolved like any coded line
 		// (rate, KRA band, and zero for a tenant not registered for VAT).
 		if !r.HasInfo && !r.Inclusive && fallback.CodeID != "" && s.taxResolver != nil {
-			if tc, resolveErr := s.taxResolver.Resolve(ctx, tenantSlug, fallback.CodeID); resolveErr == nil && tc != nil {
+			if tc, resolveErr := s.taxResolver.Resolve(ctx, tenantRef(), fallback.CodeID); resolveErr == nil && tc != nil {
 				r.CodeID = fallback.CodeID
 				r.Rate = tc.Rate
 				r.KRACode = tc.KRACode

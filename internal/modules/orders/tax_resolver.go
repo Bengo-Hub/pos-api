@@ -49,6 +49,12 @@ func (r *TaxResolver) Resolve(ctx context.Context, tenantSlug, taxCodeID string)
 	if r.treasury == nil || taxCodeID == "" {
 		return nil, nil
 	}
+	if tenantSlug == "" {
+		// Treasury refuses a tenantless path with a 400, so never send one. Callers resolve the
+		// tenant first (Service.treasuryTenant); reaching here is a caller bug worth seeing.
+		r.log.Error("tax code lookup without a tenant, skipped", zap.String("code", taxCodeID))
+		return nil, nil
+	}
 
 	info, err := r.resolveCode(ctx, tenantSlug, taxCodeID)
 	if err != nil || info == nil {

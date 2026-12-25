@@ -4,6 +4,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
 	"github.com/google/uuid"
 )
 
@@ -119,5 +120,15 @@ func (POSOrderLine) Edges() []ent.Edge {
 			Unique().
 			Required(),
 		edge.To("modifiers", POSLineModifier.Type),
+	}
+}
+
+// Indexes of the POSOrderLine.
+func (POSOrderLine) Indexes() []ent.Index {
+	return []ent.Index{
+		// Every read of a sale's lines goes by order_id: the reports' WithLines loads, the receipt,
+		// the item and category aggregates and the Year in Review join. Postgres adds no index for
+		// a foreign key, so until this index each of them scanned the whole lines table.
+		index.Fields("order_id"),
 	}
 }

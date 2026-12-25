@@ -274,6 +274,10 @@ pos-ui → POST /{tenant}/pos/orders/{id}/payments
 | `TREASURY_SERVICE_URL` | `https://booksapi.codevertexafrica.com` |
 | `NOTIFICATIONS_SERVICE_URL` | `https://notificationsapi.codevertexafrica.com` |
 | `ORDERING_SERVICE_URL` | `https://orderingapi.codevertexafrica.com` |
+| `RECAP_DEFAULTS` | Optional JSON over the built-in Year in Review defaults (httpware `recap`) |
+| `RECAP_WAIT_BUDGET` | How long a recap request waits for a cold computation before answering 202 (default `15s`) |
+| `RECAP_COMPUTE_BUDGET` | Longest one recap computation may run (default `45s`) |
+| `RECAP_MAX_CONCURRENT` | Recap computations running at once in one replica (default `4`) |
 
 ---
 
@@ -296,6 +300,23 @@ Per-tenant, per-doc-type document numbers are minted through the `DocumentSequen
 - **API:** `GET/PUT /api/v1/{tenantID}/pos/document-sequences` (+ `/{docType}/preview`); `PUT` is
   gated by `pos.config.change` / `pos.config.manage`. Backed by the `document_sequences` table
   (unique on `(tenant_id, doc_type)`), migration `20260719180642_add_document_sequences.sql`.
+
+---
+
+## Year in Review (24 December 2026)
+
+The recap follows ordering-backend's pattern (`internal/modules/yearrecap`): there is no recap table and no job. Each recap is computed on request from SQL aggregates over completed sales and kept in Redis (sharedcache `GetOrSet`): a running year for the refresh cooldown (15 minutes by default), a finished year for a day.
+
+- **Routes** (tenant `/pos` group, behind the `year_recap` plan feature, which is on every plan):
+  - `GET /api/v1/{tenantID}/pos/recap?year=&scope=business|outlet&outlet_id=` needs `pos.reports.view` or `pos.reports.manage`. A caller who cannot see every outlet always gets their own outlet's year.
+  - `GET .../pos/recap/me?year=` is the signed-in staff member's own year (orders rung, sales, top item, shifts).
+  - `GET .../pos/recap/launcher` is the year the dashboard banner promotes: the business (or the caller's outlet) for someone with the reports permission, their own year for everyone else, 204 outside the season.
+  - `POST .../pos/recap/refresh` with `{year, scope: business|outlet|staff, outlet_id?}` (each field may also come from the query string) drops the cached recap and answers 202 `{"status":"computing"}`. Inside the cooldown it answers 429 with `Retry-After`. Business and outlet need the reports permission; `staff` refreshes only the caller's own year.
+  - Without `?year=` a read means the launcher's year in season, else the running year. A year that is not open answers 200 `null`. A cold year that takes longer than `RECAP_WAIT_BUDGET` answers 202 `{"status":"computing"}` with `Retry-After`, and the computation carries on under `RECAP_COMPUTE_BUDGET` so the next read finds it cached. At most `RECAP_MAX_CONCURRENT` run at once per replica.
+  - The customer recap for MarketFlow is an S2S route, see the integration guide (section 3A).
+- **Settings.** The built-in defaults, then `RECAP_DEFAULTS`, then the platform `service_configs` row `year_recap` (no tenant), then the tenant's row, through httpware `recap.Resolve`. The tenant's own timezone (synced from auth-api) sits under the tenant's row, so it beats the platform row and the tenant's row still beats it. A bad layer is logged and skipped. A tenant row is written only when the tenant customises something.
+- **Numbers.** Revenue and order counts follow the sales reports: completed sales, dated by their effective date (`business_date`, else the offline device time, else `created_at`), money in one currency only (the one with the most revenue). Item quantities are net of voids. The shared SQL pieces live in `internal/modules/salesagg`, the raw twins of `effectiveDateGTE`/`LT` and the void fraction in `AttributeOrderLines`. Cashier rankings credit `user_id`, as Sales by Staff does, and leave out anyone without a name on record. The hour of a sale is the till time, since a `business_date` move changes the day only.
+- **Indexes.** The date filter is written as three branches so Postgres can bitmap-OR `(tenant_id, created_at)` and the partial `business_date` and `offline_created_at` indexes. Lines join on the `posorderline_order_id` index (migration `20261224210000`), which every lines read was missing.
 
 ---
 

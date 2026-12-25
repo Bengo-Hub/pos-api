@@ -2009,6 +2009,13 @@ var (
 				OnDelete:   schema.NoAction,
 			},
 		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "posorderline_order_id",
+				Unique:  false,
+				Columns: []*schema.Column{PosOrderLinesColumns[26]},
+			},
+		},
 	}
 	// PosPaymentsColumns holds the columns for the "pos_payments" table.
 	PosPaymentsColumns = []*schema.Column{

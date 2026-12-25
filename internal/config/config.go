@@ -25,6 +25,18 @@ type Config struct {
 	Ordering      OrderingConfig
 	Logistics     LogisticsConfig
 	ERP           ERPConfig
+	Recap         RecapConfig
+}
+
+// RecapConfig bounds the Year in Review computations. The recap's own options (label, dates,
+// minimum visits, cooldown) come from RECAP_DEFAULTS and the year_recap service config rows.
+type RecapConfig struct {
+	// WaitBudget is how long a request waits for a cold recap before answering 202 computing.
+	WaitBudget time.Duration `envconfig:"RECAP_WAIT_BUDGET" default:"15s"`
+	// ComputeBudget is the longest one recap computation may run.
+	ComputeBudget time.Duration `envconfig:"RECAP_COMPUTE_BUDGET" default:"45s"`
+	// MaxConcurrent caps the recap computations running at once in one replica.
+	MaxConcurrent int `envconfig:"RECAP_MAX_CONCURRENT" default:"4"`
 }
 
 // OrderingConfig holds configuration for the ordering-backend S2S client.
