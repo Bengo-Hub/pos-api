@@ -37,6 +37,7 @@ type filter struct {
 	user     uuid.UUID
 	phones   []string // customer phone spellings
 	accounts []string // customer loyalty account ids
+	exclude  []string // lower-cased categories left out of the rankings (recap.Settings.ExcludeCategories)
 }
 
 // query collects the bound arguments of one statement.
@@ -72,6 +73,14 @@ func (q *query) where(a string, f filter, before bool) string {
 			" AND lt.account_id = ANY(" + q.bind(nonNil(f.accounts)) + "::text[]::uuid[]) AND lt.order_id IS NOT NULL))")
 	}
 	return b.String()
+}
+
+// ranksAsProduct keeps the lines a ranking counts: charged lines only, so free sides and
+// supplies (non_billable, or a price of 0) never top the list, and none from an excluded
+// category such as packaging.
+func (q *query) ranksAsProduct(l string, f filter) string {
+	return l + ".unit_price > 0 AND (" + l + ".metadata->>'non_billable') IS DISTINCT FROM 'true'" +
+		" AND lower(coalesce(" + l + ".category, '')) <> ALL(" + q.bind(nonNil(f.exclude)) + "::text[])"
 }
 
 func nonNil(s []string) []string {
@@ -201,7 +210,7 @@ type ranked struct {
 	Value float64
 }
 
-// topItems ranks SKUs by units sold after voids, highest first.
+// topItems ranks charged SKUs by units sold after voids, highest first (ranksAsProduct).
 func (s *Store) topItems(ctx context.Context, f filter, limit int) ([]ranked, error) {
 	q := &query{}
 	qty := salesagg.ActiveQty("l")
@@ -209,14 +218,15 @@ func (s *Store) topItems(ctx context.Context, f filter, limit int) ([]ranked, er
 SELECT l.sku, max(l.name), sum(`+qty+`) AS qty
 FROM pos_order_lines l
 JOIN pos_orders o ON o.id = l.order_id
-WHERE `+q.where("o", f, false)+`
+WHERE `+q.where("o", f, false)+` AND `+q.ranksAsProduct("l", f)+`
 GROUP BY l.sku
 HAVING sum(`+qty+`) > 0
 ORDER BY qty DESC, l.sku
 LIMIT `+q.bind(limit), q.args)
 }
 
-// topCategory is the category with the most units sold after voids (uncategorised lines skipped).
+// topCategory is the category with the most charged units sold after voids (uncategorised
+// lines skipped, ranksAsProduct applied).
 func (s *Store) topCategory(ctx context.Context, f filter) ([]ranked, error) {
 	q := &query{}
 	qty := salesagg.ActiveQty("l")
@@ -224,7 +234,7 @@ func (s *Store) topCategory(ctx context.Context, f filter) ([]ranked, error) {
 SELECT l.category, l.category, sum(`+qty+`) AS qty
 FROM pos_order_lines l
 JOIN pos_orders o ON o.id = l.order_id
-WHERE `+q.where("o", f, false)+` AND coalesce(l.category, '') <> ''
+WHERE `+q.where("o", f, false)+` AND coalesce(l.category, '') <> '' AND `+q.ranksAsProduct("l", f)+`
 GROUP BY l.category
 HAVING sum(`+qty+`) > 0
 ORDER BY qty DESC, l.category

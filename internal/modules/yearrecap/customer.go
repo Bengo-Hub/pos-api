@@ -84,7 +84,7 @@ func (s *Service) computeCustomer(ctx context.Context, tenantID, contactID uuid.
 	if len(ids) == 0 {
 		return recap.Recap{}, errNoRecap
 	}
-	f := filter{tenant: tenantID, from: w.From, to: w.CoveredTo, phones: phones, accounts: ids}
+	f := filter{tenant: tenantID, from: w.From, to: w.CoveredTo, phones: phones, accounts: ids, exclude: st.ExcludeCategories}
 	t, err := s.store.totals(ctx, f)
 	if err != nil {
 		return recap.Recap{}, err

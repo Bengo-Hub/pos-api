@@ -65,6 +65,14 @@ type seedLine struct {
 	qty, voided   float64
 }
 
+// seedExtra is a line that sells in bulk but must never rank: a free side (price 0), a
+// non_billable supply, or an excluded category such as packaging.
+type seedExtra struct {
+	sku, category string
+	qty, price    float64
+	nonBillable   bool
+}
+
 type seedOrder struct {
 	till     time.Time  // created_at
 	business *time.Time // business_date override
@@ -75,6 +83,7 @@ type seedOrder struct {
 	total    float64
 	phone    string
 	lines    []seedLine
+	extras   []seedExtra
 }
 
 // fixture is one tenant's 2024 to 2026 history, seen on 15 January 2026 (2025 final, in season).
@@ -121,7 +130,13 @@ func seedFixture(t *testing.T, ctx context.Context, c *ent.Client) fixture {
 	seed := []seedOrder{
 		// 0..3: the 2025 KES year of outlet 1 and 2.
 		{till: nbo(2025, 3, 10, 18, 30), outlet: f.outlet1, user: f.cashier, total: 1000, phone: "0712345678",
-			lines: []seedLine{{A, "Drinks", 2, 0}, {B, "Food", 1, 0}}},
+			lines: []seedLine{{A, "Drinks", 2, 0}, {B, "Food", 1, 0}},
+			// Outsell everything but never rank, for the business, the staff member and the customer.
+			extras: []seedExtra{
+				{sku: "PKG-1", category: "Packaging", qty: 50, price: 80},
+				{sku: "SIDE-1", category: "Accompaniments", qty: 40},
+				{sku: "TISSUE", category: "Drinks", qty: 30, price: 10, nonBillable: true},
+			}},
 		{till: nbo(2025, 3, 10, 18, 45), outlet: f.outlet1, user: f.cashier, total: 500, phone: "+254712345678",
 			lines: []seedLine{{A, "Drinks", 1, 0}}},
 		{till: nbo(2025, 7, 4, 12, 10), outlet: f.outlet2, user: f.cashier2, total: 1200, phone: "0799000111",
@@ -223,6 +238,15 @@ func createOrder(ctx context.Context, c *ent.Client, tenant uuid.UUID, i int, so
 			lc.SetVoidedQty(l.voided)
 		}
 		lc.SaveX(ctx)
+	}
+	for _, x := range so.extras {
+		meta := map[string]any{}
+		if x.nonBillable {
+			meta["non_billable"] = true
+		}
+		c.POSOrderLine.Create().SetOrderID(o.ID).SetCatalogItemID(uuid.New()).SetSku(x.sku).SetName("Item " + x.sku).
+			SetCategory(x.category).SetQuantity(x.qty).SetUnitPrice(x.price).SetTotalPrice(x.qty * x.price).
+			SetMetadata(meta).SaveX(ctx)
 	}
 	return o.ID
 }

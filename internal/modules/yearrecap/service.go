@@ -210,7 +210,7 @@ func (s *Service) Refresh(ctx context.Context, tenantID uuid.UUID, scope recap.S
 }
 
 func (s *Service) compute(ctx context.Context, tenantID uuid.UUID, scope recap.Scope, subject uuid.UUID, w recap.Window, st recap.Settings, now time.Time) (recap.Recap, error) {
-	f := filter{tenant: tenantID, from: w.From, to: w.CoveredTo}
+	f := filter{tenant: tenantID, from: w.From, to: w.CoveredTo, exclude: st.ExcludeCategories}
 	switch scope {
 	case recap.ScopeOutlet:
 		f.outlet = subject
