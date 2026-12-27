@@ -85,6 +85,18 @@ func TestHeaderRepeatsOutletIdentity(t *testing.T) {
 // BuildReceiptView itself — not just the helper — clears a ReceiptHeader configured to repeat
 // the resolved DisplayName, on a non-HQ outlet that turned the tenant-name toggle off (so
 // DisplayName resolves to the outlet's own name, matching the header text).
+func TestBuildReceiptViewPrintsAnOwnBusinessUnderItsName(t *testing.T) {
+	order := &ent.POSOrder{OrderNumber: "000174", Currency: "KES"}
+	outlet := &ent.Outlet{Name: "Lakeside Rooms", AddressJSON: map[string]any{"own_brand_name": "Lakeside"}}
+	if v := BuildReceiptView(order, nil, outlet, nil, ReceiptViewOpts{TenantName: "Hill Cafe"}); v.DisplayName != "Lakeside" {
+		t.Fatalf("DisplayName = %q, want the outlet's own business name", v.DisplayName)
+	}
+	outlet.AddressJSON = nil
+	if v := BuildReceiptView(order, nil, outlet, nil, ReceiptViewOpts{TenantName: "Hill Cafe"}); v.DisplayName != "Hill Cafe" {
+		t.Fatalf("DisplayName = %q, want the tenant's for a branch", v.DisplayName)
+	}
+}
+
 func TestBuildReceiptViewClearsHeaderRepeatingDisplayName(t *testing.T) {
 	order := &ent.POSOrder{OrderNumber: "000173", Currency: "KES"}
 	outlet := &ent.Outlet{Name: "Nelly Store", IsHq: false}

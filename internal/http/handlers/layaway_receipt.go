@@ -30,7 +30,7 @@ func (h *LayawayHandler) buildLayawayReceipt(ctx context.Context, tid uuid.UUID,
 	outlet, _ := h.db.Outlet.Query().Where(entoutlet.ID(plan.OutletID)).Only(ctx)
 	setting, _ := h.db.OutletSetting.Query().Where(entoutletsetting.OutletID(plan.OutletID)).Only(ctx)
 
-	brand := tenantBranding(ctx, h.db, h.cache, h.authURL, tid)
+	brand := outletBranding(ctx, h.db, h.cache, h.authURL, tid, plan.OutletID)
 	show := providerfooter.Resolve(ctx, h.db, tid)
 	view := printing.BuildLayawayReceiptView(plan, payment, printing.LayawayReceiptOpts{
 		Outlet:             outlet,

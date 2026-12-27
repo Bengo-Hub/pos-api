@@ -6,6 +6,8 @@ github.com/Bengo-Hub/auth-client v0.18.0 h1:aJyrwj1ekJHXOkQhrLKHHVxm1bb3K0t3vljl
 github.com/Bengo-Hub/auth-client v0.18.0/go.mod h1:i+YzG6wPeBk/KXh+FSOdA1GPEhbcNB7E4FD2LB+tlqk=
 github.com/Bengo-Hub/cache v0.5.9 h1:pcqFxQK/gm3flEx+sZ8OlmtSWgRjAtWJxuEyLVwz8Zg=
 github.com/Bengo-Hub/cache v0.5.9/go.mod h1:E84NxTCaQD5/Z+9aFlFrg02E+EQaAfYP4UmzxRHgp2A=
+github.com/Bengo-Hub/cache v0.6.1 h1:ZcXl7O5nQRb2ViTOSdXht1nyaFRWCaPHWbyNrOT13fs=
+github.com/Bengo-Hub/cache v0.6.1/go.mod h1:E84NxTCaQD5/Z+9aFlFrg02E+EQaAfYP4UmzxRHgp2A=
 github.com/Bengo-Hub/httpware v0.28.2 h1:JMRl9r14eouiAv1UcdIguoZWtxcWygM2IkV+9T1lt3o=
 github.com/Bengo-Hub/httpware v0.28.2/go.mod h1:r2DF8OhzHmKSZpnoKVPGxZtjNAWgXBl5SxUqx+xRLtc=
 github.com/Bengo-Hub/httpware v0.28.3 h1:OmumgZqLwEHiOmRZKyMbRTSOuWQM1y93CvYGo0dJM4k=

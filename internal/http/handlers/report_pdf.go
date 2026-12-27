@@ -67,36 +67,6 @@ func (h *ReportPDFHandler) rc() *ent.Client {
 
 // ── shared helpers ────────────────────────────────────────────────────────────
 
-// branding fetches tenant branding (logo/name/primary-color) from the shared cache. This is an
-// exact copy of ReceiptHandler.branding — best-effort, returns a zero-value brand on any failure.
-func (h *ReportPDFHandler) branding(ctx context.Context, tenantID uuid.UUID) receiptBrand {
-	var b receiptBrand
-	// Read the local tenant name FIRST, independent of the cache lookup below — otherwise a report
-	// generated while the cache/authURL isn't configured renders with a fully blank brand (no name
-	// at all) even though the tenant's name is sitting right there in the local DB.
-	t, err := h.db.Tenant.Query().Where(enttenant.ID(tenantID)).Only(ctx)
-	if err != nil {
-		return b
-	}
-	b.CompanyName = t.Name
-	if h.cache == nil || h.authURL == "" {
-		return b
-	}
-	td, err := sharedcache.GetTenantDetails(ctx, h.cache, h.authURL, t.Slug, sharedcache.DefaultTenantTTL)
-	if err != nil {
-		return b
-	}
-	tb := sharedcache.GetTenantBranding(td)
-	if tb.Name != "" {
-		b.CompanyName = tb.Name
-	}
-	b.LogoURL = tb.LogoURL
-	b.PrimaryColor = tb.PrimaryColor
-	b.Email = tb.Email
-	b.Phone = tb.Phone
-	return b
-}
-
 // outletScope resolves the outlet the report is scoped to through the shared rule
 // (outletmw.RequestOutletScope). Returns nil when the report spans all outlets.
 func (h *ReportPDFHandler) outletScope(r *http.Request) *uuid.UUID {
@@ -168,16 +138,18 @@ func (h *ReportPDFHandler) outletInfo(ctx context.Context, tid uuid.UUID, oid *u
 
 // newReport builds a docs.Report pre-populated with tenant/outlet branding and the report meta.
 func (h *ReportPDFHandler) newReport(ctx context.Context, tid uuid.UUID, oid *uuid.UUID, title, subtitle string, from, to time.Time, landscape bool) *docs.Report {
-	brand := h.branding(ctx, tid)
+	brandOutlet := uuid.Nil
+	if oid != nil {
+		brandOutlet = *oid
+	}
+	brand := outletBranding(ctx, h.db, h.cache, h.authURL, tid, brandOutlet)
 	logo, logoType := fetchReceiptLogo(brand.LogoURL)
 	outletName, outletAddr := h.outletInfo(ctx, tid, oid)
 	addr := outletAddr
 	if addr == "" {
 		addr = h.tenantAddress(ctx, tid)
 	}
-	// branding() already fetches Phone/Email from the tenant cache, but docs.Report has no
-	// dedicated fields for them — without this they'd be silently dropped even though the data is
-	// right there. The meta box already renders arbitrary [][2]string rows, so surface them there.
+	// docs.Report has no fields of its own for the phone and email, so they go in the meta box.
 	var meta [][2]string
 	if brand.Phone != "" {
 		meta = append(meta, [2]string{"Phone", brand.Phone})

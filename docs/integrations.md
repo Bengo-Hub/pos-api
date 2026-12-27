@@ -608,6 +608,10 @@ All pos-api protected routes under `/{tenant}/pos/` validate Bearer tokens issue
 
 Auth owns the tenant slug. When auth renames a tenant (same UUID, new slug), I move the local tenant row and every outlet of that tenant still carrying the old slug onto the new one in one transaction, then drop the cached tenant under both slugs. The outlets must move with the tenant because receipts pass the outlet slug to treasury for eTIMS and account balances. The tenant syncer does the same when it meets the new slug on its update path. A slug already held by another local tenant is refused and logged once, not retried. Terminals paired before a rename carry the old slug in their token and need to pair again.
 
+### 4.3a An outlet's own brand (2026-12-28)
+
+An outlet can have its own logo, colours, name and contacts in auth-api (`metadata.brand`). `outletBranding` in `internal/http/handlers/receipt.go` is the one resolver for sale, layaway and refund receipts, menus and report PDFs: the outlet's own values are laid over the tenant's (shared `cache` `GetDetailsForOutlet`). An outlet that is a business of its own (`sender: own`) also prints its own name instead of the tenant's, on thermal receipts too. That name reaches pos-api with the outlet events and the outlet sync as `address_json.own_brand_name`. After a brand is changed directly in the auth database, republish the outlets (`POST /internal/outlets/republish` in auth-api) so the copy here follows.
+
 ### 4.4 Role sync to the SSO (2026-12-03)
 
 pos-api pushes its role catalogue to `POST {AUTH_SERVICE_URL}/api/v1/s2s/roles/sync` with `X-API-Key: INTERNAL_SERVICE_KEY` through `internal/rolesync`, the same package the other Go services use:

@@ -154,20 +154,14 @@ func copyRequested(r *http.Request) bool {
 	return false
 }
 
-// branding fetches tenant branding (logo/name/primary-color) from the shared cache, mirroring the
-// documents module. Best-effort: returns a zero-value brand if anything is unavailable.
-func (h *ReceiptHandler) branding(ctx context.Context, tenantID uuid.UUID) receiptBrand {
-	return tenantBranding(ctx, h.client, h.cache, h.authURL, tenantID)
-}
-
-// tenantBranding is the package-level form of branding() — the SINGLE tenant-branding resolver
-// shared by every receipt-producing handler (sale receipts, layaway payment slips, refund
-// receipts), so all of them render the same logo/company name/contact fallbacks.
-func tenantBranding(ctx context.Context, client *ent.Client, cache *sharedcache.Aside, authURL string, tenantID uuid.UUID) receiptBrand {
+// outletBranding is the one resolver of the logo, name, colour and contacts printed on every
+// document (sale, layaway and refund receipts, menus, reports): the outlet's own brand where it has
+// one, else the tenant's. uuid.Nil means the whole business. Best effort: what cannot be read stays
+// empty.
+func outletBranding(ctx context.Context, client *ent.Client, cache *sharedcache.Aside, authURL string, tenantID, outletID uuid.UUID) receiptBrand {
 	var b receiptBrand
-	// Read the local tenant name FIRST, independent of the cache lookup below — otherwise a receipt
-	// generated while the cache/authURL isn't configured renders with a fully blank brand (no name
-	// at all) even though the tenant's name is sitting right there in the local DB.
+	// The local tenant name comes first, so a document still carries a name when the cache or auth
+	// is not configured.
 	t, err := client.Tenant.Query().Where(enttenant.ID(tenantID)).Only(ctx)
 	if err != nil {
 		return b
@@ -176,18 +170,18 @@ func tenantBranding(ctx context.Context, client *ent.Client, cache *sharedcache.
 	if cache == nil || authURL == "" {
 		return b
 	}
-	td, err := sharedcache.GetTenantDetails(ctx, cache, authURL, t.Slug, sharedcache.DefaultTenantTTL)
+	details, err := sharedcache.GetDetailsForOutlet(ctx, cache, authURL, t.Slug, outletID.String())
 	if err != nil {
 		return b
 	}
-	tb := sharedcache.GetTenantBranding(td)
-	if tb.Name != "" {
-		b.CompanyName = tb.Name
+	brand := sharedcache.GetTenantBranding(details)
+	if brand.Name != "" {
+		b.CompanyName = brand.Name
 	}
-	b.LogoURL = tb.LogoURL
-	b.PrimaryColor = tb.PrimaryColor
-	b.Phone = tb.Phone
-	b.Email = tb.Email
+	b.LogoURL = brand.LogoURL
+	b.PrimaryColor = brand.PrimaryColor
+	b.Phone = brand.Phone
+	b.Email = brand.Email
 	return b
 }
 
@@ -493,7 +487,7 @@ func (h *ReceiptHandler) buildReceiptForOrder(ctx context.Context, tid uuid.UUID
 	// ESC/POS print-queue path via OrderReceiptDataOpts — shares); also used for the logo
 	// (html/pdf) and as the contact-line FALLBACK below (most tenants only ever configure
 	// contact info at the tenant level, not per-branch).
-	brand := h.branding(ctx, tid)
+	brand := outletBranding(ctx, h.client, h.cache, h.authURL, tid, order.OutletID)
 	view := printing.BuildReceiptView(order, order.Edges.Lines, outlet, setting, printing.ReceiptViewOpts{
 		Type:           "customer",
 		ReceiptNumber:  h.ensureReceiptNumber(order),

@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	entoutlet "github.com/bengobox/pos-service/internal/ent/outlet"
-	enttenant "github.com/bengobox/pos-service/internal/ent/tenant"
 )
 
 // MenuHandler renders a tenant-branded, printable customer menu document for an outlet.
@@ -41,35 +39,6 @@ type MenuHandler struct {
 // passing the shared tenantCache, cfg.Auth.ServiceURL, and the existing CatalogHandler.
 func NewMenuHandler(log *zap.Logger, client *ent.Client, cache *sharedcache.Aside, authURL string, catalog *CatalogHandler) *MenuHandler {
 	return &MenuHandler{log: log, client: client, cache: cache, authURL: authURL, catalog: catalog}
-}
-
-// branding mirrors ReceiptHandler.branding: best-effort tenant logo/name/primary-colour from
-// the shared cache. Returns a zero-value receiptBrand if anything is unavailable.
-// (receiptBrand is reused from receipt.go — same package — to avoid a duplicate brand type.)
-func (h *MenuHandler) branding(ctx context.Context, tenantID uuid.UUID) receiptBrand {
-	var b receiptBrand
-	// Read the local tenant name FIRST, independent of the cache lookup below — otherwise a menu PDF
-	// generated while the cache/authURL isn't configured renders with a fully blank brand (no name
-	// at all) even though the tenant's name is sitting right there in the local DB.
-	t, err := h.client.Tenant.Query().Where(enttenant.ID(tenantID)).Only(ctx)
-	if err != nil {
-		return b
-	}
-	b.CompanyName = t.Name
-	if h.cache == nil || h.authURL == "" {
-		return b
-	}
-	td, err := sharedcache.GetTenantDetails(ctx, h.cache, h.authURL, t.Slug, sharedcache.DefaultTenantTTL)
-	if err != nil {
-		return b
-	}
-	tb := sharedcache.GetTenantBranding(td)
-	if tb.Name != "" {
-		b.CompanyName = tb.Name
-	}
-	b.LogoURL = tb.LogoURL
-	b.PrimaryColor = tb.PrimaryColor
-	return b
 }
 
 // menuGroup is one category section in the rendered menu.
@@ -134,7 +103,7 @@ func (h *MenuHandler) resolveMenu(w http.ResponseWriter, r *http.Request) (resol
 	}
 	tenantSlug := outlet.TenantSlug // Outlet carries tenant_slug directly — no claims needed.
 
-	rm.brand = h.branding(ctx, tid)
+	rm.brand = outletBranding(ctx, h.client, h.cache, h.authURL, tid, outletID)
 	rm.tenantName = rm.brand.CompanyName
 	if rm.tenantName == "" {
 		rm.tenantName = outlet.TenantSlug

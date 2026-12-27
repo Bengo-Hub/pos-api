@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/modules/tenant"
 )
 
 // posAcceptedUseCases is the set of outlet use_cases that POS supports.
@@ -118,17 +119,22 @@ func (h *AuthOutletEventHandler) SubscribeToOutletEvents(nc *nats.Conn) error {
 // = the labeled phone list from auth outlet metadata ([{label:"MTN", value:"+256782323113"}, …]),
 // and "contact_email" = the branch's own email — all printed on receipt headers, with the
 // receipt view-model falling back to the tenant's general contact when a branch hasn't set its
-// own. prev keeps any keys other writers may have stored.
+// own. tenant.OwnBrandNameKey = the name an outlet that is a business of its own trades under,
+// removed again when it stops being one. prev keeps any keys other writers may have stored.
 func outletAddressJSON(prev map[string]any, evt *sharedevents.Event) map[string]any {
 	address, _ := evt.Payload["address"].(string)
 	meta, _ := evt.Payload["metadata"].(map[string]any)
+	prevOwn, _ := prev[tenant.OwnBrandNameKey].(string)
+	own := prevOwn
 	var phones any
 	var email string
 	if meta != nil {
 		phones = meta["contact_phones"]
 		email, _ = meta["contact_email"].(string)
+		name, _ := evt.Payload["name"].(string)
+		own = tenant.OwnBrandName(meta, name)
 	}
-	if address == "" && phones == nil && email == "" {
+	if address == "" && phones == nil && email == "" && own == prevOwn {
 		return nil // nothing to write; leave the mirror untouched
 	}
 	merged := map[string]any{}
@@ -143,6 +149,10 @@ func outletAddressJSON(prev map[string]any, evt *sharedevents.Event) map[string]
 	}
 	if email != "" {
 		merged["contact_email"] = email
+	}
+	delete(merged, tenant.OwnBrandNameKey)
+	if own != "" {
+		merged[tenant.OwnBrandNameKey] = own
 	}
 	return merged
 }

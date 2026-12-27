@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/modules/tenant"
 )
 
 // applyOutletContext stamps every outlet-, settings- and tenant-derived field onto a ReceiptView:
@@ -31,6 +32,10 @@ func applyOutletContext(v *ReceiptView, outlet *ent.Outlet, setting *ent.OutletS
 			v.OutletPhones = formatContactPhones(addr["contact_phones"])
 			if email, ok := addr["contact_email"].(string); ok {
 				v.OutletEmail = strings.TrimSpace(email)
+			}
+			// An outlet that is a business of its own never prints under the tenant's name.
+			if own, ok := addr[tenant.OwnBrandNameKey].(string); ok && own != "" {
+				tenantName = own
 			}
 		}
 	}

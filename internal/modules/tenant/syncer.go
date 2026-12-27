@@ -308,7 +308,7 @@ type authOutletItem struct {
 // NATS event path writes (identity.outletAddressJSON), so an outlet synced via this REST pull
 // (fresh DB, no event backlog yet) isn't missing address/contact info until the next
 // auth.outlet.updated event arrives.
-func addressJSONFrom(address string, meta map[string]any) map[string]any {
+func addressJSONFrom(address, outletName string, meta map[string]any) map[string]any {
 	if address == "" && len(meta) == 0 {
 		return nil
 	}
@@ -322,10 +322,30 @@ func addressJSONFrom(address string, meta map[string]any) map[string]any {
 	if email, ok := meta["contact_email"].(string); ok && email != "" {
 		out["contact_email"] = email
 	}
+	if name := OwnBrandName(meta, outletName); name != "" {
+		out[OwnBrandNameKey] = name
+	}
 	if len(out) == 0 {
 		return nil
 	}
 	return out
+}
+
+// OwnBrandNameKey is the address_json key with the name an outlet trades under when it is a
+// business of its own. Receipts print it in place of the tenant's name.
+const OwnBrandNameKey = "own_brand_name"
+
+// OwnBrandName reads that name from auth's outlet metadata: set only when metadata.brand has the
+// sender "own", and the outlet's own name when the brand carries none.
+func OwnBrandName(meta map[string]any, outletName string) string {
+	brand, _ := meta["brand"].(map[string]any)
+	if sender, _ := brand["sender"].(string); sender != "own" {
+		return ""
+	}
+	if name, _ := brand["name"].(string); strings.TrimSpace(name) != "" {
+		return strings.TrimSpace(name)
+	}
+	return outletName
 }
 
 // SyncOutlets calls auth-api's public outlet list endpoint and upserts every
@@ -389,7 +409,7 @@ func (s *Syncer) SyncOutlets(ctx context.Context, tenantID uuid.UUID, tenantSlug
 		if item.UseCase != "" {
 			q = q.SetUseCase(item.UseCase)
 		}
-		if addrJSON := addressJSONFrom(item.Address, item.Metadata); addrJSON != nil {
+		if addrJSON := addressJSONFrom(item.Address, item.Name, item.Metadata); addrJSON != nil {
 			q = q.SetAddressJSON(addrJSON)
 		}
 

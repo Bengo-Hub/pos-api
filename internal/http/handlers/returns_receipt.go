@@ -81,7 +81,7 @@ func (h *ReturnHandler) GetReturnReceipt(w http.ResponseWriter, r *http.Request)
 	outlet, _ := h.client.Outlet.Query().Where(entoutlet.ID(ret.OutletID)).Only(ctx)
 	setting, _ := h.client.OutletSetting.Query().Where(entoutletsetting.OutletID(ret.OutletID)).Only(ctx)
 
-	brand := tenantBranding(ctx, h.client, h.cache, h.authURL, tid)
+	brand := outletBranding(ctx, h.client, h.cache, h.authURL, tid, ret.OutletID)
 	show := providerfooter.Resolve(ctx, h.client, tid)
 	view := printing.BuildReturnReceiptView(ret, ret.Edges.Lines, printing.ReturnReceiptOpts{
 		Outlet:              outlet,
