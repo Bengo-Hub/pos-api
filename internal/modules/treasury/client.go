@@ -245,6 +245,26 @@ func (c *Client) CheckPaymentReference(ctx context.Context, tenantSlug, ref, met
 	return &out, nil
 }
 
+// SalesTarget returns the revenue planned in treasury's budgets for the days from..to (YYYY-MM-DD,
+// both included), net of VAT; 0 when nothing is planned. An empty outletID means the whole business.
+func (c *Client) SalesTarget(ctx context.Context, tenantSlug, outletID, from, to string) (float64, error) {
+	q := url.Values{"from": {from}, "to": {to}}
+	if outletID != "" {
+		q.Set("outlet_id", outletID)
+	}
+	raw, err := c.getRaw(ctx, fmt.Sprintf("%s/api/v1/s2s/%s/budgets/sales-target?%s", c.baseURL, url.PathEscape(tenantSlug), q.Encode()))
+	if err != nil {
+		return 0, err
+	}
+	var out struct {
+		Target float64 `json:"target,string"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return 0, fmt.Errorf("treasury: read the sales target: %w", err)
+	}
+	return out.Target, nil
+}
+
 func (c *Client) getRaw(ctx context.Context, fullURL string) (json.RawMessage, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fullURL, nil)
 	if err != nil {

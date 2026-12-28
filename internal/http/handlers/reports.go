@@ -38,6 +38,7 @@ type ReportsHandler struct {
 	inventory brandResolver
 	rbac      outletmw.PermissionChecker
 	cache     *sharedcache.Aside
+	targets   salesTargets
 	// recapS2S serves MarketFlow's Year in Review routes; the router mounts them behind the
 	// service key when set.
 	recapS2S RecapS2SRoutes
@@ -52,6 +53,50 @@ type RecapS2SRoutes struct {
 
 // SetCache wires the shared Redis cache used for the dashboard summary (nil disables caching).
 func (h *ReportsHandler) SetCache(c *sharedcache.Aside) { h.cache = c }
+
+// salesTargets answers the revenue planned for a period. Targets are revenue lines of treasury's
+// budgets; the POS only shows them.
+type salesTargets interface {
+	SalesTarget(ctx context.Context, tenantSlug, outletID, from, to string) (float64, error)
+}
+
+// SetSalesTargets wires the treasury client that answers sales targets.
+func (h *ReportsHandler) SetSalesTargets(t salesTargets) { h.targets = t }
+
+// targetProgress adds the sales target of the window to the summary, with the net sales it is
+// compared with. Nothing is added when no target is set or treasury does not answer in time: the
+// summary never waits for it longer than two seconds.
+func (h *ReportsHandler) targetProgress(ctx context.Context, summary map[string]any, tenantID, outletID uuid.UUID, from, to time.Time, orders []*ent.POSOrder) {
+	if h.targets == nil {
+		return
+	}
+	tenant, err := h.db.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		return
+	}
+	outlet := ""
+	if outletID != uuid.Nil {
+		outlet = outletID.String()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// The window's end is exclusive, so midnight still belongs to the day before.
+	target, err := h.targets.SalesTarget(ctx, tenant.Slug, outlet, from.Format(time.DateOnly), to.Add(-time.Second).Format(time.DateOnly))
+	if err != nil {
+		h.log.Warn("summary: sales target not shown", zap.String("tenant_id", tenantID.String()), zap.Error(err))
+		return
+	}
+	if target <= 0 {
+		return
+	}
+	var net float64
+	for _, o := range orders {
+		net += o.TotalAmount - o.TaxTotal
+	}
+	summary["sales_target"] = target
+	summary["net_sales"] = math.Round(net*100) / 100
+	summary["sales_target_pct"] = math.Round(net/target*1000) / 10
+}
 
 // SetRecapS2S wires the Year in Review routes for MarketFlow.
 func (h *ReportsHandler) SetRecapS2S(routes RecapS2SRoutes) { h.recapS2S = routes }
@@ -308,7 +353,7 @@ func (h *ReportsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 				h.log.Warn("summary: open sales due query failed", zap.String("tenant_id", tid.String()), zap.Error(openErr))
 			}
 
-			return map[string]any{
+			summary := map[string]any{
 				"sales_due":           salesDue.Amount,
 				"sales_due_count":     salesDue.Count,
 				"sales_due_all_open":  allOpen.Amount,
@@ -328,7 +373,12 @@ func (h *ReportsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 				"from":                curFrom.Format(time.RFC3339),
 				"to":                  curTo.Format(time.RFC3339),
 				"as_of":               now.Format(time.RFC3339),
-			}, nil
+			}
+			// The target is the outlet's, so it says nothing about one cashier's own sales.
+			if ownKey == "-" {
+				h.targetProgress(ctx, summary, tid, parseOutletFilter(r), curFrom.In(loc), curTo.In(loc), curOrderList)
+			}
+			return summary, nil
 		})
 	if err != nil {
 		jsonError(w, "failed to generate summary", http.StatusInternalServerError)
