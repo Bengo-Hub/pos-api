@@ -15,7 +15,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/Bengo-Hub/httpware/money"
 
@@ -208,7 +207,7 @@ func (s *Service) Execute(ctx context.Context, tenantID uuid.UUID, req CreateReq
 
 	// Reversal number: numeric-by-default via the tenant's pos_reversal document sequence,
 	// falling back to the legacy REV-<epoch-ms> format when the sequence is unwired/errors.
-	reversalNumber := fmt.Sprintf("REV-%d", time.Now().UnixMilli())
+	reversalNumber := documents.FallbackNumber("REV")
 	if s.seq != nil {
 		if n, err := s.seq.GenerateNumber(ctx, tenantID, documents.DocTypePosReversal); err == nil && n != "" {
 			reversalNumber = n

@@ -30,6 +30,13 @@ const (
 	DocTypeVisit       = "visit"
 )
 
+// FallbackNumber is the number a document gets when the tenant's sequence cannot be used:
+// PREFIX-<epoch ms>-<6 hex>. The time alone repeats when two documents are created in the same
+// millisecond, and the second one then fails its unique (tenant, number) index.
+func FallbackNumber(prefix string) string {
+	return fmt.Sprintf("%s-%d-%s", prefix, time.Now().UnixMilli(), strings.ToUpper(uuid.NewString()[:6]))
+}
+
 type seqConfig struct {
 	Prefix     string
 	Separator  string

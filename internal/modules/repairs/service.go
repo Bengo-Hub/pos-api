@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -86,7 +85,7 @@ func (s *Service) generateJobNumber(ctx context.Context, tenantID uuid.UUID) str
 			return n
 		}
 	}
-	return fmt.Sprintf("JOB-%d", time.Now().UnixMilli())
+	return documents.FallbackNumber("JOB")
 }
 
 // Create opens a new repair job (intake) and records an intake event.

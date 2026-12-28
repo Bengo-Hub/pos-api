@@ -1,6 +1,7 @@
 package documents
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,21 @@ func TestFormatNumber_NumericDefault(t *testing.T) {
 		if got := formatNumber(row, val, testNow); got != want {
 			t.Errorf("formatNumber(numeric, %d) = %q, want %q", val, got, want)
 		}
+	}
+}
+
+// Documents numbered in the same millisecond must not share a number: (tenant, number) is unique.
+func TestFallbackNumber_SameMillisecond(t *testing.T) {
+	seen := map[string]bool{}
+	for range 5 {
+		n := FallbackNumber("JOB")
+		if !strings.HasPrefix(n, "JOB-") {
+			t.Fatalf("FallbackNumber = %q, want the JOB- prefix", n)
+		}
+		seen[n] = true
+	}
+	if len(seen) != 5 {
+		t.Fatalf("got %d different numbers, want 5: %v", len(seen), seen)
 	}
 }
 

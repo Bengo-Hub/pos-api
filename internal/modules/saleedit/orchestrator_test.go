@@ -272,7 +272,6 @@ func TestEdit_NonFiscalized_AllowsRepeatEditsOnSameLine(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("first Edit failed: %v", err)
 	}
-	time.Sleep(2 * time.Millisecond) // avoid the test-only REV-<epoch-ms> fallback collision (no sequence service wired)
 	if _, err := svc.Edit(context.Background(), tid, EditSaleRequest{
 		OrderID: order.ID, Reason: "second correction", RequestedBy: uuid.New(),
 		Lines: []EditLine{{LineID: &line.ID, SKU: "SKU-1", Name: "Sample Item", Quantity: 1, UnitPrice: 100}},
@@ -361,7 +360,6 @@ func TestEdit_Fiscalized_AllowsRepeatReductionsOnSameLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first Edit failed: %v", err)
 	}
-	time.Sleep(2 * time.Millisecond) // avoid the test-only RET-<epoch-ms> fallback collision (no sequence service wired)
 	second, err := svc.Edit(context.Background(), tid, EditSaleRequest{
 		OrderID: order.ID, Reason: "second correction", RequestedBy: uuid.New(),
 		Lines: []EditLine{{LineID: &line.ID, SKU: "SKU-1", Name: "Sample Item", Quantity: 1, UnitPrice: 100}},
