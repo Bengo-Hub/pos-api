@@ -195,8 +195,7 @@ func (s *LogisticsDeliverySubscriber) Subscribe(nc *nats.Conn) error {
 		}
 		taskStatus := strings.TrimPrefix(msg.Subject, "logistics.task.")
 		if err := s.handle(context.Background(), evt.TenantID, taskStatus, evt.Payload); err != nil {
-			s.logger.Error("logistics delivery: handler failed", zap.String("subject", msg.Subject), zap.Error(err))
-			_ = msg.Nak()
+			retryOrDrop(s.logger, msg, orderEventRetryDelays, "logistics delivery", err)
 			return
 		}
 		_ = msg.Ack()

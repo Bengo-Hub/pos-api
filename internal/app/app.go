@@ -344,7 +344,6 @@ func New(ctx context.Context) (*App, error) {
 
 	paymentSvc := paymentmodule.NewService(entClient, orderSvc, cfg.App.DefaultCurrency, log)
 	paymentSvc.SetTreasuryClient(treasuryClient)
-	paymentSvc.SetInventoryClient(inventoryClient)
 	paymentSvc.SetCustomerResolver(customerResolver)
 	paymentSvc.SetReceiptLink(orderSvc.ReceiptLink)
 	if pub := orderSvc.GetPublisher(); pub != nil {
@@ -529,6 +528,7 @@ func New(ctx context.Context) (*App, error) {
 	reportsHandler.SetCache(sharedcache.New(redisClient, log))
 	// Wire the inventory S2S client so register-details can group products sold by brand.
 	reportsHandler.SetInventoryClient(inventoryClient)
+	reportsHandler.SetSalesTargets(treasuryClient)
 
 	// Branded, printable report documents (PDF/CSV) — reuses the report ent queries + tenant
 	// branding cache, mirroring ReceiptHandler wiring.
@@ -553,6 +553,8 @@ func New(ctx context.Context) (*App, error) {
 	// for POS-NATIVE delivery orders). All use the shared INTERNAL_SERVICE_KEY.
 	logisticsDispatch := logisticsclient.NewClient(cfg.Logistics.ServiceURL, cfg.Logistics.APIKey, cfg.Logistics.RequestTimeout)
 	onlineOrderHandler.SetRiderDeps(orderingS2SClient, logisticsDispatch, cfg.Logistics.ServiceURL, cfg.Logistics.APIKey)
+	// Item changes on online orders are made in ordering, with the same approval as removing a line.
+	orderHandler.SetOrderingClient(orderingS2SClient)
 	if logisticsDispatch.Enabled() {
 		// Till deliveries are priced by logistics' delivery areas (same quote as online checkout).
 		orderHandler.SetDeliveryQuoter(logisticsDispatch)
@@ -695,12 +697,17 @@ func New(ctx context.Context) (*App, error) {
 	// BOTH pickup (click-and-collect) and delivery. Idempotent via OrderLink; creates the
 	// POSOrder + lines + OrderLink and routes KDS tickets to the correct stations.
 	confirmedConsumer := ordermodule.NewConfirmedOrderConsumer(entClient, orderSvc, log)
+	confirmedConsumer.SetOrdering(orderingS2SClient)
 	if natsConn != nil {
 		if eventPub := orderSvc.GetPublisher(); eventPub != nil {
 			confirmedConsumer.SetPublisher(eventPub)
 		}
 		if err := confirmedConsumer.SubscribeToConfirmedOrders(natsConn); err != nil {
 			log.Warn("app: failed to subscribe to ordering.order.confirmed events", zap.Error(err))
+		}
+		// Items swapped after ordering: the bill, the kitchen and the balance follow ordering.
+		if err := confirmedConsumer.SubscribeToItemChanges(natsConn); err != nil {
+			log.Warn("app: failed to subscribe to online item changes", zap.Error(err))
 		}
 	}
 

@@ -211,4 +211,4 @@ func (h *KDSHandler) settleOnlineOrderServed(ctx context.Context, tid, orderID u
 }
 
 // onlineReadyStatus is the POS status an online order waits in once it is ready to hand over.
-const onlineReadyStatus = "ready_for_pickup"
+const onlineReadyStatus = ordersmod.StatusReadyForPickup

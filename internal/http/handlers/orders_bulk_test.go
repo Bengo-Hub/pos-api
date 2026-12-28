@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/bengobox/pos-service/internal/ent"
 )
 
 // These tests lock the per-order decision rules the bulk endpoints share with the single
@@ -107,9 +109,13 @@ func TestVoidSkipReason(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {
-			if got := voidSkipReason(tt.status); got != tt.want {
+			if got := voidSkipReason(&ent.POSOrder{Status: tt.status}); got != tt.want {
 				t.Fatalf("voidSkipReason(%q) = %q, want %q", tt.status, got, tt.want)
 			}
 		})
+	}
+	online := &ent.POSOrder{Status: "open", Metadata: map[string]any{"online_order_id": "x"}}
+	if got := voidSkipReason(online); got != "online_order" {
+		t.Errorf("an online order is rejected through ordering, got %q", got)
 	}
 }

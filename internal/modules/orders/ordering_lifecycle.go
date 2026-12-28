@@ -43,8 +43,7 @@ func (s *KDSOrderingSubscriber) SubscribeToOnlineCancellations(nc *nats.Conn) er
 			return
 		}
 		if err := s.applyOnlineLifecycle(context.Background(), &evt, "cancelled"); err != nil {
-			s.logger.Error("online cancellation: handler failed", zap.Error(err))
-			_ = msg.Nak()
+			retryOrDrop(s.logger, msg, orderEventRetryDelays, "online cancellation", err)
 			return
 		}
 		_ = msg.Ack()
@@ -117,7 +116,10 @@ func (s *KDSOrderingSubscriber) mirrorStatus(ctx context.Context, order *ent.POS
 		meta["cancelled_online_at"] = now.Format(time.RFC3339)
 		upd = upd.SetStatus(StatusCancelled)
 	case "out_for_delivery":
-		if order.Status == StatusCancelled || order.Status == StatusVoided {
+		// A late retry must not send an order that was already handed over back on the road.
+		collected, _ := meta["collected"].(bool)
+		if collected || meta["dispatch_status"] == DispatchDelivered ||
+			order.Status == StatusCancelled || order.Status == StatusVoided {
 			return nil
 		}
 		meta["dispatch_status"] = "out_for_delivery"

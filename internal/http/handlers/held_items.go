@@ -17,6 +17,8 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/posdevicesession"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/posorderline"
+	"github.com/bengobox/pos-service/internal/modules/orderchannel"
+	"github.com/bengobox/pos-service/internal/modules/orders"
 )
 
 // SetAsideLine handles POST /{tenantID}/pos/orders/{orderID}/lines/{lineID}/set-aside.
@@ -60,6 +62,10 @@ func (h *POSOrderHandler) SetAsideLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if order.Status == "voided" || order.Status == "completed" {
 		jsonError(w, "cannot modify a "+order.Status+" order", http.StatusBadRequest)
+		return
+	}
+	if orderchannel.IsOnline(order.Metadata) {
+		jsonError(w, orders.ErrOnlineOrderBill.Error(), http.StatusConflict)
 		return
 	}
 	line, err := h.client.POSOrderLine.Query().Where(posorderline.ID(lineID), posorderline.OrderID(orderID)).Only(r.Context())

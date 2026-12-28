@@ -13,19 +13,14 @@ import (
 	"github.com/bengobox/pos-service/internal/audit"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/posorderline"
-	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
+	"github.com/bengobox/pos-service/internal/modules/orderchannel"
+	"github.com/bengobox/pos-service/internal/modules/orders"
 )
 
 type voidLineInput struct {
-	Qty           float64 `json:"qty"`
-	Reason        string  `json:"reason"`
-	ApprovalToken string  `json:"approval_token"`
-	// VoidCode is the one-time, order-scoped code a manager generated and shared with the cashier
-	// (the "manager not around" flow) — an alternative to a live PIN/card step-up, same as VoidOrder.
-	VoidCode string `json:"void_code"`
-	// ApprovalCode is the generic outlet-scoped manager approval code (same primitive the
-	// discount/price-override gates use), tried as a third fallback alongside VoidCode.
-	ApprovalCode string `json:"approval_code"`
+	Qty    float64 `json:"qty"`
+	Reason string  `json:"reason"`
+	lineApproval
 }
 
 // VoidOrderLine handles POST /{tenantID}/pos/orders/{orderID}/lines/{lineID}/void.
@@ -56,13 +51,6 @@ func (h *POSOrderHandler) VoidOrderLine(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	claims, ok := authclient.ClaimsFromContext(r.Context())
-	if !ok || claims.Subject == "" {
-		jsonError(w, "unauthenticated", http.StatusUnauthorized)
-		return
-	}
-	callerID, _ := uuid.Parse(claims.Subject)
-
 	order, err := h.client.POSOrder.Query().
 		Where(posorder.ID(orderID), posorder.TenantID(tid)).
 		Only(r.Context())
@@ -70,49 +58,12 @@ func (h *POSOrderHandler) VoidOrderLine(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, "order not found", http.StatusNotFound)
 		return
 	}
-
-	// Manager/admin/platform-owner bypass entirely; a cashier removing a sent line must be
-	// approved — see the mandatory check below. Mirrors VoidOrder's gate exactly.
-	callerIsManager := outletmw.HasServicePermission(r, h.rbac, "pos.orders.void_self")
-	if !callerIsManager {
-		callerIsManager = overrideRoles[requesterRole(r)]
+	if orderchannel.IsOnline(order.Metadata) {
+		jsonError(w, orders.ErrOnlineOrderBill.Error(), http.StatusConflict)
+		return
 	}
-	if !callerIsManager {
-		callerIsManager = claims.IsPlatformOwner || hasOverrideRole(claims.Roles)
-	}
-
-	var approverID *uuid.UUID
-	if input.ApprovalToken != "" && len(h.terminalSecret) > 0 {
-		if aid, valid := verifyApprovalToken(input.ApprovalToken, "order.line_remove", h.terminalSecret); valid {
-			approverID = &aid
-		} else {
-			jsonError(w, "invalid or expired approval", http.StatusForbidden)
-			return
-		}
-	} else if input.VoidCode != "" {
-		// A manager-shared one-time void code (order-scoped, minted for order.void) authorizes
-		// voiding the whole bill, so it also authorizes removing a single line from it. This keeps
-		// the per-line void's approval options at parity with the whole-order void.
-		if aid, valid := h.redeemVoidCode(r.Context(), tid, orderID, input.VoidCode); valid {
-			approverID = &aid
-		} else {
-			jsonError(w, "invalid or expired void code", http.StatusForbidden)
-			return
-		}
-	} else if input.ApprovalCode != "" {
-		if aid, valid := redeemActionApprovalCode(r.Context(), h.client, h.log, tid, order.OutletID, "order.line_remove", input.ApprovalCode); valid {
-			approverID = &aid
-		} else {
-			jsonError(w, "invalid or expired approval code", http.StatusForbidden)
-			return
-		}
-	}
-
-	if voidNeedsApproval(callerIsManager, approverID) {
-		respondJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"error":             "manager approval required to remove this line",
-			"approval_required": true, "action": "order.line_remove",
-		})
+	callerID, approverID, ok := h.approveLineRemoval(w, r, order, input.lineApproval)
+	if !ok {
 		return
 	}
 
@@ -180,6 +131,8 @@ func (h *POSOrderHandler) VoidOrderLine(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.recheckCompletionAfterTotalsChange(r.Context(), tid, orderID)
+	// The kitchen stops preparing what is no longer on the bill.
+	h.orderSvc.TakeLinesOffKDS(r.Context(), order, map[uuid.UUID]float64{lineID: voidQty})
 
 	action := "order.line_remove"
 	if voidQty < line.Quantity {

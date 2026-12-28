@@ -1,8 +1,8 @@
 # Sprint 13: Online Ordering → KDS Integration — pos-api
 
-**Status:** 🟡 Partial — online order pickup endpoints, KDSSyncFailure DLQ schema, table_reference field, and kds.order.ready event shipped; NATS subscriber for automatic KDS ticket creation not implemented  
+**Status:** 🟡 Live since September 2026: online orders reach the POS and the KDS by themselves. Open: release of the item change (see "Changing the items of an online order") and the leftovers under "Still open"  
 **Period:** January–February 2027  
-**Last updated:** 2026-05-25  
+**Last updated:** 2026-12-27  
 **Goal:** Subscribe to ordering-backend events and create KDS tickets when online hospitality orders reach kitchen-ready status, closing the gap between the online ordering channel and the kitchen display system
 
 ---
@@ -16,6 +16,8 @@ This sprint wires the NATS event bridge so that when ordering-backend transition
 ---
 
 ## Deliverables
+
+> This is the original plan, kept for its context. The build took another shape: `ConfirmedOrderConsumer` reads `ordering.order.awaiting_acceptance` and `ordering.order.confirmed`, not `status.changed`. What runs today is in `docs/integrations.md` section 3.2.
 
 ### NATS Subscriber
 
@@ -47,15 +49,13 @@ On qualifying event:
 
 ### Table Matching
 
-- [x] `table_reference` field added to `KDSTicket` Ent schema — stores the raw table label string from the ordering event payload (e.g. "Table 7"); nullable
-- [ ] Lookup `Table` by `label` within the same outlet and assign `PosOrder.table_id` — lookup logic not yet implemented
-- [ ] If `fulfillment_type = pickup`: no table assignment; order shows in KDS as "Pickup — #{queue_number}"
+- [x] `table_reference` on `KDSTicket`: the table label of a till order, for example "Table 7"; nullable
+- Online orders have no table: only pickup and delivery are offered online (see "Still open")
 
 ### Error Handling
 
 - [x] Dead-letter queue schema: `KDSSyncFailure` Ent entity (`internal/ent/schema/kdssyncfailure.go`) — `id`, `tenant_id`, `external_order_id`, `error_message`, `raw_payload` (JSON), `retry_count`, `resolved_at`, `created_at`
-- [ ] DLQ consumer: route failed events to `KDSSyncFailure` after 3 retries (schema exists; consumer not wired)
-- [ ] Alert via notifications-service if DLQ exceeds 5 entries within 10 minutes
+- [x] Failed events are retried by JetStream with growing pauses instead of a DLQ table (2026-12-28, see "Still open")
 
 ### RBAC
 
@@ -139,19 +139,27 @@ The pos-ui board opens on the day view: an hour strip with all 24 hours (quiet h
 - [x] `table_reference` field on `KDSTicket` Ent schema — stores raw table label from ordering event payload
 - [x] `pos.kds.order.ready` NATS event published when ticket transitions to `ready` status
 
-### Still Unimplemented
-- [ ] NATS subscriber for `ordering.order.status.changed` — no subscriber exists
-- [ ] Automatic KDS ticket creation from online order events
-- [ ] DLQ consumer wiring — schema exists but events are not routed to `KDSSyncFailure` on failure
-- [ ] Table lookup from `table_reference` → `PosOrder.table_id`
+### Still open (checked 2026-12-27)
+- [x] Subscriber for online orders and automatic KDS tickets: `internal/modules/orders/confirmed_consumer.go`
+- [x] Failed events used up all five deliveries at once and were lost. They now come back over about 36 minutes (`orders/event_retry.go`), and a late order is checked with ordering before the kitchen gets it.
+- [ ] Drop the `KDSSyncFailure` table with the next schema migration. It was never written, and the spaced redeliveries do its job.
+- [x] Table lookup from `table_reference` to `PosOrder.table_id`: not needed. ordering-backend refuses online dine-in (`outlet_handoff.go`), so an online order never carries a table. `table_reference` shows the table of till orders on the kitchen screen.
+
+## Changing the items of an online order (2026-12-27)
+
+Customers call after ordering to swap, drop or add an item. ordering-backend owns the order and makes the change; pos-api starts it and follows it. Code written, release pending.
+
+- `POST /{tenant}/pos/online-orders/{orderID}/items/change` (`handlers/online_order_items.go`). With `preview` it returns the new total and saves nothing. Otherwise it needs a reason and an `Idempotency-Key`. Taking an item off needs the same manager approval as voiding a line; adding one does not.
+- Refused when the order is completed, cancelled, voided or refunded (use a return), and when part of the bill was already paid at the till.
+- The bill and the kitchen follow at once from the answer. The same change also arrives as `ordering.order.items_changed` (consumer `pos-online-items-changed`), so a lost answer is repaired. An older revision is ignored.
+- Kitchen: a removed item leaves its open ticket, a ticket with nothing left is voided, and a new item gets a ticket on its own station. Voiding a line of a till order now does the same.
+- Money: `orderchannel/online_money.go` is the one place that says what was paid online and what is still due. Hand-over is refused while a balance is open, and staff can take the balance at the counter.
+- Voiding a line or the whole bill of an online order at the till is refused. Use the item change, or reject the order.
 
 ## Testing
 
-- [ ] Unit test: station routing for kitchen/bar/grill items
-- [ ] Unit test: idempotency — duplicate event does not create second ticket
-- [ ] Integration test: publish mock `ordering.order.status.changed` event → verify KDS ticket created
-- [ ] Integration test: `fulfillment_type = delivery` event → no KDS ticket created
-- [ ] Manual: place order in ordering app → confirm ticket appears on pos-ui KDS terminal without manual entry
+- [x] Unit tests: item change on bill and tickets, stale revisions, balance at hand-over (`online_change_test.go`, `online_order_items_test.go`, `prepaid_online_test.go`)
+- [ ] Live walk through on Urban Loft after the release: cheaper, equal and dearer swap, pickup and delivery
 
 ---
 

@@ -36,6 +36,7 @@ import (
 	"github.com/bengobox/pos-service/internal/modules/tableseat"
 	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	"github.com/bengobox/pos-service/internal/modules/treasury"
+	"github.com/bengobox/pos-service/internal/platform/ordering"
 	"github.com/bengobox/pos-service/internal/platform/subscriptions"
 )
 
@@ -65,6 +66,8 @@ type POSOrderHandler struct {
 	// into thinking they were being monitored. Optional — nil means the message never
 	// mentions eTIMS (safer default than a false claim).
 	treasuryClient *treasury.Client
+	// orderingClient changes the items of online orders, which ordering owns. Optional.
+	orderingClient *ordering.Client
 	// promoSvc enforces Promotion.usage_limit/max_units_per_customer at order-creation time when
 	// the order carries a PromotionID (see reserveOrderPromotion). Optional — nil skips the
 	// check entirely (no caps enforced), same as before this existed.
@@ -1922,9 +1925,12 @@ func (h *POSOrderHandler) VoidOrder(w http.ResponseWriter, r *http.Request) {
 	// status — leaving the GL entry (and any eTIMS receipt) un-reversed. Such sales must go
 	// through Edit Sale (in-place adjustment) or Delete Sale (full removal, which reverses the
 	// ledger and, only when fiscalized, issues an eTIMS credit note).
-	switch voidSkipReason(order.Status) {
+	switch voidSkipReason(order) {
 	case "already_voided":
 		jsonError(w, "order is already voided", http.StatusBadRequest)
+		return
+	case "online_order":
+		jsonError(w, "this is an online order: reject it under Online orders, so the customer is told and refunded", http.StatusConflict)
 		return
 	case "finalized":
 		tenantSlug := ""

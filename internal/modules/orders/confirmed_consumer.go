@@ -16,6 +16,7 @@ import (
 	entappointment "github.com/bengobox/pos-service/internal/ent/appointment"
 	entorderlink "github.com/bengobox/pos-service/internal/ent/orderlink"
 	"github.com/bengobox/pos-service/internal/platform/events"
+	"github.com/bengobox/pos-service/internal/platform/ordering"
 )
 
 // ConfirmedOrderEvent is the envelope for ordering.order.confirmed.
@@ -23,14 +24,16 @@ import (
 // (event_type/tenant_id/payload), decoded exactly like orderingStatusChangedEvent /
 // OrderForPickupEvent.
 type ConfirmedOrderEvent struct {
-	ID       string                 `json:"id"`
-	Type     string                 `json:"event_type"`
-	TenantID string                 `json:"tenant_id"`
-	Data     map[string]interface{} `json:"payload"`
+	ID        string                 `json:"id"`
+	Type      string                 `json:"event_type"`
+	TenantID  string                 `json:"tenant_id"`
+	Timestamp time.Time              `json:"timestamp"`
+	Data      map[string]interface{} `json:"payload"`
 }
 
 // confirmedItemData holds a single line item from the confirmed-order payload.
 type confirmedItemData struct {
+	LineID     string                 `json:"line_id"` // ordering's id of the line; later item changes name it
 	SKU        string                 `json:"sku"`
 	Name       string                 `json:"name"`
 	Quantity   float64                `json:"quantity"`
@@ -77,8 +80,24 @@ type ConfirmedOrderConsumer struct {
 	client    *ent.Client
 	orderSvc  *Service
 	logger    *zap.Logger
-	publisher *events.Publisher
+	publisher onlineOrderPublisher
+	ordering  onlineOrderSource
 }
+
+// onlineOrderPublisher tells ordering-backend that its order has a copy at the till.
+type onlineOrderPublisher interface {
+	PublishOnlineOrderReceived(ctx context.Context, tenantID uuid.UUID, data map[string]any) error
+}
+
+// onlineOrderSource answers how an online order stands in ordering-backend now.
+type onlineOrderSource interface {
+	Balance(ctx context.Context, tenantSlug, externalOrderID string) (*ordering.OrderBalance, error)
+}
+
+// lateHandoff is the age from which an order is checked with ordering-backend before it reaches the
+// kitchen. A cancellation that came in the meantime found no copy at the till to close, so nothing
+// else would stop the order. The first retry comes after five seconds, so every retry is checked.
+const lateHandoff = 5 * time.Second
 
 // NewConfirmedOrderConsumer creates a consumer for ordering.order.confirmed.
 func NewConfirmedOrderConsumer(client *ent.Client, orderSvc *Service, logger *zap.Logger) *ConfirmedOrderConsumer {
@@ -89,9 +108,53 @@ func NewConfirmedOrderConsumer(client *ent.Client, orderSvc *Service, logger *za
 	}
 }
 
-// SetPublisher wires the event publisher (kept for wiring compatibility; order creation events
-// are published by Service.CreateOrder itself).
+// SetPublisher wires the event publisher that announces a received order; order creation events are
+// published by Service.CreateOrder itself.
 func (c *ConfirmedOrderConsumer) SetPublisher(p *events.Publisher) { c.publisher = p }
+
+// SetOrdering wires the client used to check a late order before it is handed to the kitchen.
+func (c *ConfirmedOrderConsumer) SetOrdering(client *ordering.Client) { c.ordering = client }
+
+// endedMeanwhile reports whether a late order is already over in ordering-backend. When that cannot
+// be found out the order goes ahead: staff can void an order too many, but cannot see one that is
+// missing.
+func (c *ConfirmedOrderConsumer) endedMeanwhile(ctx context.Context, tenantID uuid.UUID, onlineOrderID string, sentAt time.Time) bool {
+	if c.ordering == nil || sentAt.IsZero() || time.Since(sentAt) < lateHandoff {
+		return false
+	}
+	log := c.logger.With(zap.String("online_order_id", onlineOrderID), zap.Time("sent_at", sentAt))
+	tenant, err := c.client.Tenant.Get(ctx, tenantID)
+	if err != nil {
+		log.Warn("late online order not checked with ordering: tenant unknown", zap.Error(err))
+		return false
+	}
+	now, err := c.ordering.Balance(ctx, tenant.Slug, onlineOrderID)
+	if err != nil {
+		log.Warn("late online order not checked with ordering", zap.Error(err))
+		return false
+	}
+	if now.Ended() {
+		log.Info("late online order skipped: it is already over", zap.String("status", now.Status))
+		return true
+	}
+	return false
+}
+
+// announceReceived publishes pos.online_order.received. A failure goes back to the caller so the
+// message is delivered again: without this event ordering-backend would deduct the stock itself, on
+// top of the till's own sale.
+func (c *ConfirmedOrderConsumer) announceReceived(ctx context.Context, tenantID, posOrderID uuid.UUID, onlineOrderID string) error {
+	if c.publisher == nil {
+		return nil
+	}
+	if err := c.publisher.PublishOnlineOrderReceived(ctx, tenantID, map[string]any{
+		"order_id":          posOrderID.String(),
+		"external_order_id": onlineOrderID,
+	}); err != nil {
+		return fmt.Errorf("announce online order %s as received: %w", onlineOrderID, err)
+	}
+	return nil
+}
 
 // SubscribeToConfirmedOrders subscribes to ordering.order.confirmed via JetStream
 // by binding the existing "ordering" stream (mirrors pickup_consumer / ordering_subscriber).
@@ -116,12 +179,7 @@ func (c *ConfirmedOrderConsumer) SubscribeToConfirmedOrders(nc *nats.Conn) error
 
 			ctx := context.Background()
 			if err := c.handleOrderHandoff(ctx, &evt, hold); err != nil {
-				c.logger.Error("confirmed consumer: failed to handle order",
-					zap.String("event_id", evt.ID),
-					zap.String("subject", subject),
-					zap.Error(err),
-				)
-				_ = msg.Nak() // retry
+				retryOrDrop(c.logger, msg, orderEventRetryDelays, "online order hand-over to the till", err, zap.String("event_id", evt.ID))
 				return
 			}
 			_ = msg.Ack()
@@ -138,6 +196,56 @@ func (c *ConfirmedOrderConsumer) SubscribeToConfirmedOrders(nc *nats.Conn) error
 	subscribe("ordering.order.confirmed", "pos-confirmed-orders", false)
 	// Awaiting acceptance (manual acceptance): the queue rings with Accept / Reject; no tickets yet.
 	subscribe("ordering.order.awaiting_acceptance", "pos-awaiting-acceptance-orders", true)
+	return nil
+}
+
+// itemsChangedRetryDelays spaces the redeliveries of a change that could not be applied yet, for
+// example one that overtook the order itself. Together they last longer than orderEventRetryDelays,
+// so a change still finds an order that only got through on its last delivery.
+var itemsChangedRetryDelays = []time.Duration{2 * time.Second, 10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute}
+
+// SubscribeToItemChanges keeps the outlet's copy of an online order in step when its items or its
+// balance change in ordering (ordering.order.items_changed).
+func (c *ConfirmedOrderConsumer) SubscribeToItemChanges(nc *nats.Conn) error {
+	if nc == nil {
+		return fmt.Errorf("item changes consumer: NATS connection is nil")
+	}
+	js, err := nc.JetStream()
+	if err != nil {
+		return fmt.Errorf("item changes consumer: jetstream init: %w", err)
+	}
+	const subject, durable = "ordering.order.items_changed", "pos-online-items-changed"
+	sharedevents.SubscribeQueueWithRebind(c.logger, js, "ordering", subject, durable, func(msg *nats.Msg) {
+		var evt struct {
+			TenantID uuid.UUID       `json:"tenant_id"`
+			Payload  json.RawMessage `json:"payload"`
+		}
+		err := json.Unmarshal(msg.Data, &evt)
+		var change OnlineItemsChange
+		if err == nil {
+			change, err = ParseOnlineItemsChange(evt.Payload)
+		}
+		if err != nil {
+			c.logger.Error("online item change dropped: it cannot be read", zap.Error(err))
+			_ = msg.Term()
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		if _, err := c.orderSvc.ApplyOnlineItemsChange(ctx, evt.TenantID, change); err != nil {
+			retryOrDrop(c.logger, msg, itemsChangedRetryDelays, "online item change", err,
+				zap.String("online_order_id", change.OrderID), zap.Int("revision", change.ItemsRevision))
+			return
+		}
+		_ = msg.Ack()
+	},
+		nats.BindStream("ordering"),
+		nats.Durable(durable),
+		nats.ManualAck(),
+		nats.AckWait(30*time.Second),
+		nats.MaxDeliver(len(itemsChangedRetryDelays)+1),
+	)
+	c.logger.Info("online item changes consumer started", zap.String("subject", subject))
 	return nil
 }
 
@@ -178,6 +286,9 @@ func (c *ConfirmedOrderConsumer) handleOrderHandoff(ctx context.Context, evt *Co
 	tenantID, err := uuid.Parse(tenantIDStr)
 	if err != nil {
 		return fmt.Errorf("invalid tenant_id: %w", err)
+	}
+	if c.endedMeanwhile(ctx, tenantID, orderIDStr, evt.Timestamp) {
+		return nil
 	}
 
 	outletID := uuid.Nil
@@ -240,16 +351,20 @@ func (c *ConfirmedOrderConsumer) createOutletOrder(ctx context.Context, tenantID
 
 	// Already linked: a redelivery, or the order was offered for acceptance earlier. A confirmation
 	// releases the held record to the kitchen; anything else is a duplicate.
-	if exists, _ := c.client.OrderLink.Query().
+	link, err := c.client.OrderLink.Query().
 		Where(
 			entorderlink.ExternalOrderID(orderIDStr),
 			entorderlink.ChannelSourceIn(channelClickAndCollect, channelDelivery),
 		).
-		Exist(ctx); exists {
+		First(ctx)
+	if err != nil && !ent.IsNotFound(err) {
+		return fmt.Errorf("look up the POS order of online order %s: %w", orderIDStr, err)
+	}
+	if link != nil {
 		if !hold {
 			c.releaseAccepted(ctx, tenantID, orderIDStr)
 		}
-		return nil
+		return c.announceReceived(ctx, tenantID, link.OrderID, orderIDStr)
 	}
 
 	orderNumber, _ := data["order_number"].(string)
@@ -264,36 +379,7 @@ func (c *ConfirmedOrderConsumer) createOutletOrder(ctx context.Context, tenantID
 
 	lines := make([]OrderLineInput, 0, len(items))
 	for _, item := range items {
-		// POSOrderLine.name has a NotEmpty validator; no single upstream bug should be able to
-		// wedge an order out of the queue permanently, so fall back to a placeholder.
-		name := item.Name
-		if name == "" {
-			name = "Item"
-		}
-		total := item.TotalPrice
-		if total == 0 {
-			total = item.UnitPrice * item.Quantity
-		}
-		lineMeta := map[string]any{}
-		if len(item.Modifiers) > 0 {
-			lineMeta["modifiers"] = item.Modifiers
-		}
-		if strings.TrimSpace(item.Notes) != "" {
-			lineMeta["notes"] = strings.TrimSpace(item.Notes)
-		}
-		lines = append(lines, OrderLineInput{
-			CatalogItemID: uuid.Nil, // online items carry no local catalog mapping
-			SKU:           item.SKU,
-			Name:          name,
-			Category:      item.Category, // drives KDS station routing, same as a till sale
-			Quantity:      item.Quantity,
-			UnitPrice:     item.UnitPrice,
-			TotalPrice:    total,
-			TaxStatus:     "taxable",
-			// Online prices are what the customer sees and pays, VAT included.
-			PriceIncludesTax: true,
-			Metadata:         lineMeta,
-		})
+		lines = append(lines, onlineLineInput(item))
 	}
 
 	meta := onlineOrderMetadata(data, orderIDStr, source, subtype, fulfillmentType, c.orderSvc.tenantLocation(ctx, tenantID))
@@ -347,7 +433,44 @@ func (c *ConfirmedOrderConsumer) createOutletOrder(ctx context.Context, tenantID
 		zap.String("fulfillment_type", fulfillmentType),
 		zap.String("source", source),
 	)
-	return nil
+	return c.announceReceived(ctx, tenantID, order.ID, orderIDStr)
+}
+
+// onlineLineInput is the bill line for one item of an online order.
+func onlineLineInput(item confirmedItemData) OrderLineInput {
+	// POSOrderLine.name has a NotEmpty validator; no single upstream bug should be able to
+	// wedge an order out of the queue permanently, so fall back to a placeholder.
+	name := item.Name
+	if name == "" {
+		name = "Item"
+	}
+	total := item.TotalPrice
+	if total == 0 {
+		total = item.UnitPrice * item.Quantity
+	}
+	meta := map[string]any{}
+	if item.LineID != "" {
+		meta[metaOnlineLineID] = item.LineID
+	}
+	if len(item.Modifiers) > 0 {
+		meta["modifiers"] = item.Modifiers
+	}
+	if notes := strings.TrimSpace(item.Notes); notes != "" {
+		meta["notes"] = notes
+	}
+	return OrderLineInput{
+		CatalogItemID: uuid.Nil, // online items carry no local catalog mapping
+		SKU:           item.SKU,
+		Name:          name,
+		Category:      item.Category, // drives KDS station routing, same as a till sale
+		Quantity:      item.Quantity,
+		UnitPrice:     item.UnitPrice,
+		TotalPrice:    total,
+		TaxStatus:     "taxable",
+		// Online prices are what the customer sees and pays, VAT included.
+		PriceIncludesTax: true,
+		Metadata:         meta,
+	}
 }
 
 // onlineOrderMetadata builds the POS order metadata the online-orders queue, KDS and receipts

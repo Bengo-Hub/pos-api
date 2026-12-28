@@ -33,9 +33,12 @@ const (
 
 // IsOnline reports whether the order was placed on the online store. The ordering consumer stamps
 // metadata.online_order_id on every order it ingests, at creation time.
-func IsOnline(meta map[string]any) bool {
+func IsOnline(meta map[string]any) bool { return OnlineOrderID(meta) != "" }
+
+// OnlineOrderID is ordering's id of an online order, "" for an order taken at the till.
+func OnlineOrderID(meta map[string]any) string {
 	id, _ := meta["online_order_id"].(string)
-	return strings.TrimSpace(id) != ""
+	return strings.TrimSpace(id)
 }
 
 // Source returns SourceOnline or SourcePOS for the order metadata.

@@ -14,12 +14,13 @@ import (
 // line metadata (POS terminal wire format, or the snapshot an online order carries). "qty" is
 // kept alongside "quantity" for clients that read the short key.
 func kdsTicketItem(l *ent.POSOrderLine) map[string]any {
+	qty := activeQuantity(l)
 	item := map[string]any{
 		"line_id":  l.ID.String(),
 		"sku":      l.Sku,
 		"name":     l.Name,
-		"quantity": l.Quantity,
-		"qty":      l.Quantity,
+		"quantity": qty,
+		"qty":      qty,
 	}
 	if mods := lineModifierLabels(l); len(mods) > 0 {
 		item["modifiers"] = mods

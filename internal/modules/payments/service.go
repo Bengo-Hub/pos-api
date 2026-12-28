@@ -25,7 +25,6 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/tender"
 	entuser "github.com/bengobox/pos-service/internal/ent/user"
 	"github.com/bengobox/pos-service/internal/modules/customers"
-	"github.com/bengobox/pos-service/internal/modules/inventory"
 	"github.com/bengobox/pos-service/internal/modules/notifications"
 	"github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/printing"
@@ -195,7 +194,6 @@ type Service struct {
 	client               *ent.Client
 	orderSvc             *orders.Service
 	treasuryClient       *treasury.Client
-	inventoryClient      *inventory.Client
 	publisher            *events.Publisher
 	customers            *customers.Resolver
 	staffCredit          *staffcredit.Service
@@ -272,11 +270,6 @@ func derefStr(p *string) string {
 // SetTreasuryClient injects the treasury S2S client after construction (avoids circular init).
 func (s *Service) SetTreasuryClient(c *treasury.Client) {
 	s.treasuryClient = c
-}
-
-// SetInventoryClient injects the inventory S2S client for consumption backflush.
-func (s *Service) SetInventoryClient(c *inventory.Client) {
-	s.inventoryClient = c
 }
 
 // SetPublisher injects the event publisher for pos.sale.finalized and related events.
@@ -2139,7 +2132,6 @@ func (s *Service) publishSaleFinalized(ctx context.Context, order *ent.POSOrder)
 	// above. We deliberately do NOT also call RecordConsumption here. The two paths each
 	// deduct independently, so once the S2S client's request started succeeding (after the
 	// order_id JSON-tag fix) every sold item was consumed twice (two consumptions per order).
-	// backflushInventory is retained only for reference / non-sale direct backflush callers.
 }
 
 // stampSaleFinalizedPublished records, durably on the order itself, that a pos.sale.finalized
@@ -2224,80 +2216,6 @@ func (s *Service) resolveLineCosts(ctx context.Context, tenantID uuid.UUID, line
 		}
 	}
 	return costs, uoms
-}
-
-// backflushInventory calls inventory-api to deduct stock for each sold item.
-// Runs in a goroutine to avoid blocking the payment flow.
-// Publishes pos.inventory.consumption.failed on error so a retry worker can re-attempt.
-func (s *Service) backflushInventory(parent context.Context, order *ent.POSOrder, lines []*ent.POSOrderLine) {
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
-	defer cancel()
-
-	items := make([]inventory.ConsumptionItem, 0, len(lines))
-	for _, l := range lines {
-		if l.Sku != "" {
-			items = append(items, inventory.ConsumptionItem{
-				SKU:      l.Sku,
-				Quantity: float64(l.Quantity),
-			})
-		}
-	}
-	if len(items) == 0 {
-		return
-	}
-
-	result, err := s.inventoryClient.RecordConsumption(ctx, order.TenantID.String(), inventory.ConsumptionRequest{
-		OrderID:        order.ID.String(),
-		Items:          items,
-		Reason:         "sale_finalized",
-		IdempotencyKey: "pos-sale-" + order.ID.String(),
-	})
-	if err != nil {
-		s.log.Warn("inventory backflush failed",
-			zap.String("order_id", order.ID.String()),
-			zap.Error(err))
-		if s.publisher != nil {
-			_ = s.publisher.PublishInventoryConsumptionFailed(ctx, order.TenantID, map[string]any{
-				"order_id":  order.ID.String(),
-				"tenant_id": order.TenantID.String(),
-				"items":     items,
-				"error":     err.Error(),
-			})
-		}
-		return
-	}
-
-	s.stampOrderLineLots(ctx, lines, result)
-}
-
-// stampOrderLineLots writes the FEFO/FIFO/LIFO-selected lot's number/expiry back onto each
-// sold POSOrderLine (Phase 2 traceability — previously these fields existed on the schema but
-// were never populated). When a SKU's quantity spans two lots at a draw boundary, the largest
-// contribution wins for display purposes; ConsumptionLine (inventory-api) retains the full,
-// accurate per-lot split regardless — this is a display simplification, not a data loss.
-func (s *Service) stampOrderLineLots(ctx context.Context, lines []*ent.POSOrderLine, result *inventory.ConsumptionResult) {
-	if result == nil || len(result.LotsConsumed) == 0 {
-		return
-	}
-	bestBySKU := make(map[string]inventory.ConsumedLot, len(result.LotsConsumed))
-	for _, lot := range result.LotsConsumed {
-		if cur, ok := bestBySKU[lot.SKU]; !ok || lot.Quantity > cur.Quantity {
-			bestBySKU[lot.SKU] = lot
-		}
-	}
-	for _, l := range lines {
-		lot, ok := bestBySKU[l.Sku]
-		if !ok {
-			continue
-		}
-		upd := s.client.POSOrderLine.UpdateOneID(l.ID).SetLotNumber(lot.LotNumber)
-		if lot.ExpiryDate != nil {
-			upd = upd.SetExpiryDate(*lot.ExpiryDate)
-		}
-		if _, err := upd.Save(ctx); err != nil {
-			s.log.Warn("failed to stamp order line lot", zap.String("order_line_id", l.ID.String()), zap.Error(err))
-		}
-	}
 }
 
 func nilIfEmpty(s string) *string {

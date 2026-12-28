@@ -1298,6 +1298,10 @@ func New(
 						// Accept an online order held for acceptance (manual acceptance, the default).
 						pos.With(outletmw.RequireServicePermission(rbacSvc, "pos.online_orders.change", "pos.orders.change", "pos.orders.manage"), onlineFeat).
 							Post("/online-orders/{orderID}/accept", onlineOrders.Accept)
+						// Swap, drop or add items after ordering: made in ordering, which settles the
+						// difference. The handler asks for the line-void approval when items come off.
+						pos.With(outletmw.RequireServicePermission(rbacSvc, "pos.online_orders.change", "pos.orders.change", "pos.orders.manage"), onlineFeat).
+							Post("/online-orders/{orderID}/items/change", orders.ChangeOnlineItems)
 						// Confirm a customer's M-Pesa payment to the business Till/Paybill (manual M-Pesa).
 						pos.With(outletmw.RequireServicePermission(rbacSvc, "pos.online_orders.change", "pos.payments.add", "pos.orders.change", "pos.orders.manage"), onlineFeat).
 							Post("/online-orders/{orderID}/verify-payment", onlineOrders.VerifyPayment)

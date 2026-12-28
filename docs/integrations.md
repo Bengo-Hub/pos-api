@@ -447,6 +447,16 @@ A sale line with a treasury tax code gets its rate and KRA band from `GET /api/v
 
 `ResolveLineTaxes` now asks treasury under the caller's slug, else the slug on the local tenant row, else the tenant id (treasury resolves either). It looks the tenant up once per sale and only when a line has a code to resolve. The create-sale handler also passes the token's slug when it has one. `TaxResolver.Resolve` itself refuses an empty tenant and logs it as an error, so a new caller that forgets the tenant shows up in the logs without a treasury round trip. The tests in `internal/modules/orders/tax_tenant_test.go` fail if any of this sends a tenantless path.
 
+### 2.6 Sales target on the dashboard (28 December 2026)
+
+Targets are set in treasury, as a revenue line in a budget (treasury-api `docs/budgets-and-planning.md`, "Sales targets"). pos-api stores none. `GET .../pos/reports/summary` asks treasury for the target of the outlet and period it reports on (`GET /api/v1/s2s/{tenant}/budgets/sales-target`) and adds three fields when there is one:
+
+- `sales_target`: the planned sales, without VAT.
+- `net_sales`: the sales of the period, without VAT.
+- `sales_target_pct`: how much of the target is reached.
+
+The dashboard's Revenue card shows the percentage. The call has 2 seconds. Without a target, or when treasury does not answer, the fields are left out and the summary is as before. Staff who only see their own sales get no target, because it is the outlet's.
+
 ---
 
 ## 3. Ordering Backend Integration
@@ -465,7 +475,11 @@ The full cross-service flow is in shared-docs `docs/architecture/online-order-fu
 - **Ingestion.** `ConfirmedOrderConsumer` (`internal/modules/orders/confirmed_consumer.go`) is the only path. `ordering.order.awaiting_acceptance` creates the POS record on hold (no tickets); `ordering.order.confirmed` creates it live or releases the held one. Pickup becomes a `takeaway` order numbered `CC-`, delivery a `delivery` order numbered `DL-`; both go through `Service.CreateOrder`, so station routing, modifiers, tickets and chits match a till order. Service bookings become appointments. `ordering.order.for_pickup` is not consumed: ordering sends it when a pickup is ready, for the customer message.
 - **Tickets.** `Service.issueKDSTickets` is the single creation path (new order, items added to a bill, fired course). It respects the outlet's `enable_kds` switch (printer-only kitchens get chits, no tickets) and pushes `ticket_created` with `order_subtype`, `order_source` and `channel`.
 - **Channel.** `internal/modules/orderchannel` classifies every order once: `dine_in`, `takeaway`, `delivery`, `room_service`, `bar_tab`, `retail`, `service_job`, `online_pickup`, `online_delivery`. An order is online when `metadata.online_order_id` is set. The KDS list (`GET /kds/tickets`) returns `channel`, `order_source`, a route label (table, room or online channel with promised time) and the customer name for counter handovers. pos-ui groups and counts the board on `channel` only.
-- **Progress back to ordering.** First KDS Start publishes `pos.online_order.preparing`; all tickets ready, or the queue's Ready, publishes `pos.kds.order.ready`; handover publishes `pos.online_order.collected` (pickup) or `pos.online_order.delivered` (own-staff delivery).
+- **Received.** Once the order has its copy here, `pos.online_order.received` (`order_id` = the POS order, `external_order_id` = the online order) tells ordering that the till's sale will take the stock. ordering then only releases its hold. A failed publish sends the message back to the queue, and a repeated confirmation announces the order again.
+- **Retries.** An event of an online order that cannot be handled comes back after 5 seconds, 1 minute, 5 minutes and 30 minutes, and is then dropped with an error in the log (`orders/event_retry.go`). The number of deliveries is fixed on the durable consumer: change it only together with the durable name. Item changes keep trying for longer than the order they belong to.
+- **Late orders.** An order that reaches the till more than five seconds after ordering sent it is first checked with `GET /s2s/orders/{orderId}/balance`. When it was cancelled or finished in the meantime, no bill or kitchen ticket is opened. When ordering does not answer, the order goes ahead.
+- **Progress back to ordering.** First KDS Start publishes `pos.online_order.preparing`; all tickets ready, or the queue's Ready, publishes `pos.kds.order.ready`; a pickup handover publishes `pos.online_order.collected`. A delivery publishes nothing from here: ordering hears about it from logistics.
+- **Item changes (2026-12-27).** `POST /online-orders/{id}/items/change` asks ordering to change the order, then brings the bill and the open tickets in line. `ordering.order.items_changed` (consumer `pos-online-items-changed`) carries the same change and repairs a missed answer; an older `items_revision` is ignored. Handover is refused while a balance is open. See sprint 13, "Changing the items of an online order".
 - **Lifecycle from ordering.** Cancellations, out for delivery and delivered/completed are mirrored onto the POS copy (`ordering_lifecycle.go`) and close its open tickets.
 
 **Workflow per use case.** `outletpolicy.WorkflowFor(useCase, subtype)` decides where an order goes, for till and online orders alike:
@@ -635,9 +649,10 @@ Registered in router under `/{tenantID}/pos/online-orders/`:
 | GET | `/online-orders/pickup` | List orders awaiting pickup |
 | POST | `/online-orders/{id}/ready` | Mark order ready for collection |
 | POST | `/online-orders/{id}/collected` | Mark order collected |
+| POST | `/online-orders/{id}/items/change` | Swap, drop or add items after the order was placed (preview, manager approval for removals) |
 
-**Handler:** `internal/http/handlers/online_orders.go`  
-**Status:** ✅ Pickup endpoints implemented. ❌ NATS subscriber for `ordering.order.status.changed` → KDS ticket creation not yet implemented (see Sprint 13).
+**Handlers:** `internal/http/handlers/online_orders.go`, `internal/http/handlers/online_order_items.go`  
+**Tickets:** created by `ConfirmedOrderConsumer`, see section 3.2.
 
 ---
 

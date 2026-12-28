@@ -177,6 +177,13 @@ func (p *Publisher) PublishOnlineOrderPreparing(ctx context.Context, tenantID uu
 	return p.publish(ctx, tenantID, "online_order.preparing", data)
 }
 
+// PublishOnlineOrderReceived publishes pos.online_order.received once an online order has its copy
+// at the till. From then on the till's sale takes the goods out of stock, so ordering-backend only
+// releases its hold when the order finishes instead of deducting the same goods again.
+func (p *Publisher) PublishOnlineOrderReceived(ctx context.Context, tenantID uuid.UUID, data map[string]any) error {
+	return p.publish(ctx, tenantID, "online_order.received", data)
+}
+
 // PublishERPSalePosted publishes a pos.erp.sale_posted event for external ERP / accounting system sync.
 func (p *Publisher) PublishERPSalePosted(ctx context.Context, tenantID uuid.UUID, data map[string]any) error {
 	return p.publish(ctx, tenantID, "erp.sale_posted", data)

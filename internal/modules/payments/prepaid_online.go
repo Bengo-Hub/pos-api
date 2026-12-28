@@ -6,27 +6,20 @@ import (
 	"github.com/Bengo-Hub/httpware/money"
 
 	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/modules/orderchannel"
 )
 
 // onlinePrepaidCredit is the money the customer already paid online for this order (ordering took
 // it and booked it in treasury). It counts against the bill at the till exactly like a completed
 // POS payment, so a prepaid online order never shows its total as due again and the cashier cannot
 // take the same money a second time. Only items added at the counter after the online payment are
-// left to pay. Zero for till orders and for online orders not yet paid.
+// left to pay, and the balance of an order whose items were changed for dearer ones. Zero for till
+// orders and for online orders not yet paid.
 func onlinePrepaidCredit(order *ent.POSOrder) float64 {
-	if order == nil || order.Metadata == nil {
+	if order == nil {
 		return 0
 	}
-	if id, _ := order.Metadata["online_order_id"].(string); id == "" {
-		return 0
-	}
-	if prepaid, _ := order.Metadata["prepaid"].(bool); !prepaid {
-		return 0
-	}
-	if total, _ := order.Metadata["online_grand_total"].(float64); total > 0 {
-		return total
-	}
-	return order.TotalAmount
+	return orderchannel.PaidOnline(order.Metadata, order.TotalAmount)
 }
 
 // onlineTenderPrefix marks the part of an online order's sale that the ordering service collected
@@ -39,10 +32,7 @@ const onlineTenderPrefix = "online_"
 // so the sale must draw it from Customer Deposits. Without it the sale looked like cash at the
 // till and every paid online order was booked twice (2026-11-23).
 func onlineCollectedTender(order *ent.POSOrder, tenders []saleTender) (saleTender, bool) {
-	if order == nil || order.Metadata == nil {
-		return saleTender{}, false
-	}
-	if id, _ := order.Metadata["online_order_id"].(string); id == "" {
+	if order == nil || !orderchannel.IsOnline(order.Metadata) {
 		return saleTender{}, false
 	}
 	atTill := 0.0
@@ -55,8 +45,13 @@ func onlineCollectedTender(order *ent.POSOrder, tenders []saleTender) (saleTende
 	if rest <= 0.009 {
 		return saleTender{}, false
 	}
+	// Paid online, the online method covers most of the bill; a collected balance is the smaller part.
+	keys := []string{"collected_payment_method", "payment_method"}
+	if onlinePrepaidCredit(order) > 0 {
+		keys = []string{"payment_method", "collected_payment_method"}
+	}
 	method := "mpesa"
-	for _, k := range []string{"collected_payment_method", "payment_method"} {
+	for _, k := range keys {
 		if v, _ := order.Metadata[k].(string); strings.TrimSpace(v) != "" {
 			method = strings.ToLower(strings.TrimSpace(v))
 			break

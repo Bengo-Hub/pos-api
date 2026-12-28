@@ -49,6 +49,8 @@ const (
 	// acceptance): it rings in the online-orders queue with Accept / Reject and gets no KDS tickets
 	// or kitchen chits until accepted (see ReleaseHeldOrder).
 	StatusAwaitingAcceptance = "awaiting_acceptance"
+	// StatusReadyForPickup is where an online order waits once it is ready to hand over.
+	StatusReadyForPickup = "ready_for_pickup"
 )
 
 // lineIsNonBillable reports whether an order line is flagged free-of-charge: the POS
@@ -811,7 +813,7 @@ func (s *Service) calculateTotalsWithTaxes(policy RoundOffPolicy, lines []OrderL
 // GenerateOrderNumber creates a unique order number using the legacy time-based format. It is
 // the FALLBACK used when no document-sequence service is wired (see GenerateOrderNumberCtx).
 func (s *Service) GenerateOrderNumber() string {
-	return fmt.Sprintf("%s-%d", s.orderPrefix, time.Now().UnixMilli())
+	return documents.FallbackNumber(s.orderPrefix)
 }
 
 // GenerateOrderNumberCtx mints an order number through the tenant-configurable document sequence
@@ -1511,6 +1513,9 @@ func routeLinesToStations(lines []*ent.POSOrderLine, router *kdsroute.Router) ma
 	copies := router.CopyStations()
 
 	for _, l := range lines {
+		if activeQuantity(l) <= 0 {
+			continue // taken off the order: nothing to prepare
+		}
 		item := kdsTicketItem(l)
 		if target := router.Owner(l.Name, l.Category, l.KdsStationID); target != nil {
 			stationItems[*target] = append(stationItems[*target], item)
@@ -2047,6 +2052,9 @@ func (s *Service) AddOrderLines(ctx context.Context, tenantID uuid.UUID, tenantS
 	case StatusCompleted, StatusCancelled, StatusVoided, StatusRefunded:
 		return nil, fmt.Errorf("orders: cannot add items to a %s order", order.Status)
 	}
+	if orderchannel.IsOnline(order.Metadata) {
+		return nil, ErrOnlineOrderBill
+	}
 
 	// Exactly-once add-to-bill: the till stamps every new line with metadata.client_line_id, so a
 	// retry after a lost reply (or a replay from the offline queue) skips lines already on the
@@ -2056,41 +2064,7 @@ func (s *Service) AddOrderLines(ctx context.Context, tenantID uuid.UUID, tenantS
 		return order, nil
 	}
 
-	s.StampLineVariants(ctx, tenantID, lines)
-
-	// Resolve KDS station IDs from catalog overrides for new line SKUs.
-	skus := make([]string, 0, len(lines))
-	for _, l := range lines {
-		if l.SKU != "" {
-			skus = append(skus, l.SKU)
-		}
-	}
-	kdsOverrideBySKU := make(map[string]uuid.UUID)
-	if len(skus) > 0 {
-		overrides, _ := s.client.POSCatalogOverride.Query().
-			Where(
-				entoverride.TenantID(tenantID),
-				entoverride.InventorySkuIn(skus...),
-				entoverride.KdsStationIDNotNil(),
-			).All(ctx)
-		for _, o := range overrides {
-			if o.KdsStationID != nil {
-				kdsOverrideBySKU[o.InventorySku] = *o.KdsStationID
-			}
-		}
-	}
-	// Every line is stamped with its resolved station (see CreateOrder) so reporting never
-	// depends on re-deriving routing for add-to-bill lines after the fact.
-	kdsRouter := s.kdsRouter(ctx, tenantID, order.OutletID)
-
-	// Resolve tax for the new lines the same way CreateOrder does, so add-to-bill lines carry
-	// their VAT and the recomputed header stays consistent with the till — including the outlet's
-	// flat fallback VAT rate for a line with no catalog tax code, which (before this fix) an
-	// added-to-bill line never got charged at all.
-	lineTaxes := s.ResolveLineTaxes(ctx, tenantID, tenantSlug, lines, s.OutletFallbackTax(ctx, order.OutletID))
-
-	newLines := make([]*ent.POSOrderLine, 0, len(lines))
-	addedAt := time.Now() // these lines are added NOW — drives their happy-hour window eligibility
+	batch := s.prepareLines(ctx, tenantID, tenantSlug, order.OutletID, lines)
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("orders: begin tx: %w", err)
@@ -2101,57 +2075,10 @@ func (s *Service) AddOrderLines(ctx context.Context, tenantID uuid.UUID, tenantS
 		}
 	}()
 
-	for li, l := range lines {
-		lineTotal := decimal.NewFromFloat(l.TotalPrice)
-		if lineTotal.IsZero() {
-			lineTotal = decimal.NewFromFloat(l.UnitPrice).Mul(decimal.NewFromFloat(l.Quantity))
-		}
-		meta := l.Metadata
-		if meta == nil {
-			meta = map[string]any{}
-		}
-		lt := lineTaxes[li]
-		lc := tx.POSOrderLine.Create().
-			SetOrderID(order.ID).
-			SetCreatedAt(addedAt).
-			SetCatalogItemID(l.CatalogItemID).
-			SetSku(l.SKU).
-			SetName(l.Name).
-			SetCategory(l.Category).
-			SetQuantity(l.Quantity).
-			SetUnitPrice(l.UnitPrice).
-			SetTotalPrice(lineTotal.InexactFloat64()).
-			SetPriceIncludesTax(lt.Inclusive).
-			SetCourseNumber(l.CourseNumber).
-			SetMetadata(meta)
-		if lt.CodeID != "" {
-			lc = lc.SetTaxCodeID(lt.CodeID)
-		}
-		if lt.KRACode != "" {
-			lc = lc.SetTaxKraCode(lt.KRACode)
-		}
-		if lt.Rate > 0 {
-			lc = lc.SetTaxRate(lt.Rate)
-		}
-		if lt.Amount > 0 {
-			lc = lc.SetTaxAmount(lt.Amount)
-		}
-		var overrideID *uuid.UUID
-		if stationID, ok := kdsOverrideBySKU[l.SKU]; ok {
-			overrideID = &stationID
-		}
-		if stationID := kdsRouter.OwnerOrFallback(l.Name, l.Category, overrideID); stationID != nil {
-			lc = lc.SetKdsStationID(*stationID)
-		}
-		saved, saveErr := lc.Save(ctx)
-		if saveErr != nil {
-			err = fmt.Errorf("orders: create line: %w", saveErr)
-			return nil, err
-		}
-		if err = s.createLineModifiers(ctx, tx, tenantID, saved.ID, l.Modifiers); err != nil {
-			return nil, err
-		}
-		newLines = append(newLines, saved)
+	// The lines are added NOW, which decides whether a happy hour covers them.
+	newLines, err := s.saveLines(ctx, tx, tenantID, order.ID, batch, time.Now())
+	if err != nil {
+		return nil, err
 	}
 
 	// Recalculate totals from all lines (existing + new). Only tax on EXCLUSIVE lines is added
@@ -2299,6 +2226,9 @@ func (s *Service) EditOrderLine(ctx context.Context, tenantID, orderID, lineID u
 	case StatusCompleted, StatusCancelled, StatusVoided, StatusRefunded:
 		return nil, fmt.Errorf("orders: cannot edit lines on a %s order", order.Status)
 	}
+	if orderchannel.IsOnline(order.Metadata) {
+		return nil, ErrOnlineOrderBill
+	}
 
 	var target *ent.POSOrderLine
 	for _, l := range order.Edges.Lines {
@@ -2445,6 +2375,9 @@ func (s *Service) SetOrderDiscount(ctx context.Context, tenantID, orderID uuid.U
 	switch order.Status {
 	case StatusCompleted, StatusCancelled, StatusVoided, StatusRefunded:
 		return nil, fmt.Errorf("orders: cannot change the discount on a %s order", order.Status)
+	}
+	if orderchannel.IsOnline(order.Metadata) {
+		return nil, ErrOnlineOrderBill
 	}
 	if discount < 0 {
 		return nil, fmt.Errorf("orders: discount cannot be negative")

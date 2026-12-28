@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/pospayment"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
 	"github.com/bengobox/pos-service/internal/modules/inventory"
+	"github.com/bengobox/pos-service/internal/modules/orderchannel"
 	"github.com/bengobox/pos-service/internal/modules/outletpolicy"
 	"github.com/bengobox/pos-service/internal/modules/tableseat"
 )
@@ -69,13 +70,17 @@ func draftDeleteSkipReason(status string, orderUserID, callerID uuid.UUID, canDe
 // voided. Mirrors VoidOrder's guards EXACTLY: an already-voided order is a no-op
 // ("already_voided"), and a finalized sale (completed/paid/closed) has been posted to the
 // ledger and transmitted to KRA eTIMS — it must be reversed via a return/refund that posts
-// the ledger reversal AND an eTIMS credit note, never a status flip ("finalized").
-func voidSkipReason(status string) string {
-	switch status {
+// the ledger reversal AND an eTIMS credit note, never a status flip ("finalized"). An online order
+// is rejected through ordering instead, which refunds and tells the customer ("online_order").
+func voidSkipReason(order *ent.POSOrder) string {
+	switch order.Status {
 	case "voided":
 		return "already_voided"
 	case "completed", "paid", "closed":
 		return "finalized"
+	}
+	if orderchannel.IsOnline(order.Metadata) {
+		return "online_order"
 	}
 	return ""
 }
@@ -454,7 +459,7 @@ func (h *POSOrderHandler) BulkVoidOrders(w http.ResponseWriter, r *http.Request)
 			skipped = append(skipped, bulkSkippedItem{ID: raw, Reason: "internal_error"})
 			continue
 		}
-		if reason := voidSkipReason(order.Status); reason != "" {
+		if reason := voidSkipReason(order); reason != "" {
 			skipped = append(skipped, bulkSkippedItem{ID: raw, Reason: reason})
 			continue
 		}

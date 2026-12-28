@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	entpospayment "github.com/bengobox/pos-service/internal/ent/pospayment"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
+	"github.com/bengobox/pos-service/internal/modules/orderchannel"
 	ordersmod "github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/platform/events"
 )
@@ -392,27 +394,32 @@ func (h *OnlineOrderHandler) MarkCollected(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	// Money already taken at the terminal (the order was rung through checkout) counts as
-	// collected. Asking for it again here would have the counter record the same cash twice.
-	if isOnline && !body.CashCollected && paidAtTerminal(order.TotalAmount, order.PaidTotal) {
-		body.CashCollected = true
-		body.PaymentMethod = firstNonEmptyStr(body.PaymentMethod, h.terminalPaymentMethod(r.Context(), oid))
-		meta["paid_at_terminal"] = true
-	}
-
-	// A pay-on-collection online order cannot leave the counter until the money is taken.
+	// Money still to take: the whole total of a pay-on-collection order, or the balance of a paid
+	// order whose items were changed for dearer ones. It must be in before the order leaves.
 	if isOnline {
-		prepaid, _ := meta["prepaid"].(bool)
+		if !isDelivery {
+			h.refreshBalance(r, external, order.OrderNumber, meta)
+		}
+		prepaid, _ := meta[orderchannel.MetaPrepaid].(bool)
+		due := orderchannel.AmountDue(meta)
+		owes := !prepaid || (due > 0 && !isDelivery) // the rider took a delivery's balance
+
+		// Money already taken at the terminal (the order was rung through checkout) counts as
+		// collected. Asking for it again here would have the counter record the same cash twice.
+		if owes && order.PaidTotal > 0 && paidAtTerminal(order.TotalAmount, order.PaidTotal+orderchannel.PaidOnline(meta, order.TotalAmount)) {
+			body.CashCollected = true
+			body.PaymentMethod = firstNonEmptyStr(body.PaymentMethod, h.terminalPaymentMethod(r.Context(), oid))
+			meta["paid_at_terminal"] = true
+		}
 		if channel, _ := meta["payment_channel"].(string); channel == "mpesa_manual" && !prepaid {
 			jsonError(w, "verify the customer's M-Pesa code before handing the order over", http.StatusConflict)
 			return
 		}
-		if !prepaid && !body.CashCollected {
-			due, _ := meta["amount_due"].(float64)
+		if owes && !body.CashCollected {
 			jsonError(w, fmt.Sprintf("collect %.2f from the customer before handing the order over", due), http.StatusConflict)
 			return
 		}
-		if !prepaid {
+		if owes {
 			meta["cash_collected"] = true
 			meta["collected_payment_method"] = firstNonEmptyStr(body.PaymentMethod, "cash")
 			if ref := strings.ToUpper(strings.TrimSpace(body.Reference)); ref != "" {
@@ -463,6 +470,33 @@ func (h *OnlineOrderHandler) MarkCollected(w http.ResponseWriter, r *http.Reques
 	}
 
 	jsonOK(w, updated)
+}
+
+// balanceTimeout bounds the balance check, so a slow ordering never holds up the counter.
+const balanceTimeout = 4 * time.Second
+
+// refreshBalance updates meta with what ordering says is still to collect: the customer may have
+// paid a balance online since this card was loaded. Without an answer the outlet's own copy counts.
+func (h *OnlineOrderHandler) refreshBalance(r *http.Request, external, orderNumber string, meta map[string]any) {
+	slug := tenantSlugFromRequest(r)
+	if h.rider == nil || !h.rider.ordering.Enabled() || slug == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), balanceTimeout)
+	defer cancel()
+	b, err := h.rider.ordering.Balance(ctx, slug, external)
+	if err != nil {
+		h.log.Warn("balance of an online order not confirmed with ordering; using the outlet's copy",
+			zap.String("order_number", orderNumber), zap.Error(err))
+		return
+	}
+	if known, _ := meta[orderchannel.MetaGrandTotal].(float64); math.Abs(known-b.GrandTotal) > 0.01 {
+		h.log.Error("online order handed over while the outlet's copy is behind ordering",
+			zap.String("order_number", orderNumber), zap.Float64("outlet_total", known), zap.Float64("online_total", b.GrandTotal))
+	}
+	meta[orderchannel.MetaPaymentStatus] = b.PaymentStatus
+	meta[orderchannel.MetaPrepaid] = b.PaymentStatus == "paid"
+	meta[orderchannel.MetaAmountDue] = b.AmountDue
 }
 
 // paidAtTerminal reports whether terminal payments already cover the order (half-cent tolerance

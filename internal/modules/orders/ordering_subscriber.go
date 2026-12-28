@@ -91,8 +91,7 @@ func (s *KDSOrderingSubscriber) SubscribeToOrderingEvents(nc *nats.Conn) error {
 		ctx := context.Background()
 		if isLifecycleStatus(newStatus) {
 			if err := s.applyOnlineLifecycle(ctx, &evt, newStatus); err != nil {
-				s.logger.Error("online lifecycle: failed to mirror status", zap.String("new_status", newStatus), zap.Error(err))
-				_ = msg.Nak()
+				retryOrDrop(s.logger, msg, orderEventRetryDelays, "online order status", err, zap.String("new_status", newStatus))
 				return
 			}
 			_ = msg.Ack()
@@ -112,12 +111,8 @@ func (s *KDSOrderingSubscriber) SubscribeToOrderingEvents(nc *nats.Conn) error {
 		}
 
 		if err := s.handleStatusChanged(ctx, &evt, newStatus); err != nil {
-			s.logger.Error("kds: failed to handle ordering status change",
-				zap.String("event_id", evt.ID),
-				zap.String("new_status", newStatus),
-				zap.Error(err),
-			)
-			_ = msg.Nak()
+			retryOrDrop(s.logger, msg, orderEventRetryDelays, "kitchen tickets of an online order", err,
+				zap.String("event_id", evt.ID), zap.String("new_status", newStatus))
 			return
 		}
 
