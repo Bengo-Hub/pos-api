@@ -300,6 +300,10 @@ type createOrderInput struct {
 	// pos.orders.manage — CreateOrder rejects the whole request (403) if a caller without that
 	// permission supplies a non-empty value, rather than silently dropping their explicit input.
 	BusinessDate string `json:"business_date,omitempty"`
+	// ReplacesClientReference names the unpaid order this till created for an earlier version of the
+	// same cart. It is voided as a duplicate of the new order when it has no money on it and the
+	// caller may remove it (replaceEarlierAttempt).
+	ReplacesClientReference string `json:"replaces_client_reference,omitempty"`
 }
 
 // reserveOrderPromotion checks and reserves promoID's usage_limit/max_units_per_customer caps
@@ -1456,6 +1460,10 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if ref := strings.TrimSpace(input.ReplacesClientReference); ref != "" {
+		h.replaceEarlierAttempt(r, tid, ref, order, syncUserID)
+	}
+
 	h.autoAssignFacilityBookingsForOrder(r.Context(), order, lines)
 	if len(reviewFlags) > 0 && h.auditSvc != nil {
 		oid := outletID
@@ -1854,18 +1862,8 @@ func (h *POSOrderHandler) VoidOrder(w http.ResponseWriter, r *http.Request) {
 	// Manager/admin/platform-owner bypass entirely — a cashier's void must always be approved
 	// (see below), matching the seeded pos.orders.void_self permission's intent ("cashier may
 	// INITIATE a void; they are not a manager override role, so it still requires manager
-	// approval before it lands" — cmd/seed/main.go). pos.orders.void_self is checked first
-	// (via the standard superuser/JWT/DB-fallback resolution) so a tenant that grants it to a
-	// custom role via the permission matrix gets the bypass too, not just the fixed role-name
-	// set the discount/price gates still use; that role-name set is kept as a fallback so an
-	// existing manager/admin role never regresses.
-	callerIsManager := outletmw.HasServicePermission(r, h.rbac, "pos.orders.void_self")
-	if !callerIsManager {
-		callerIsManager = overrideRoles[requesterRole(r)]
-	}
-	if !callerIsManager {
-		callerIsManager = claims.IsPlatformOwner || hasOverrideRole(claims.Roles)
-	}
+	// approval before it lands" — cmd/seed/main.go).
+	callerIsManager := h.callerMayVoid(r)
 
 	// Capture the manager approver. Three ways, in order:
 	//  1) a live step-up approval token (manager scanned a card / typed a PIN at the terminal),
@@ -2001,11 +1999,7 @@ func (h *POSOrderHandler) DeleteDraft(w http.ResponseWriter, r *http.Request) {
 	// the outlet's "hide Delete for cashiers" quick config revokes it for non-manager callers)
 	// AND must own the draft. HasServicePermission bypasses for superusers/platform owners,
 	// exactly like the read-scoping full-view check.
-	canDeleteAny := outletmw.HasServicePermission(r, h.rbac, "pos.orders.manage")
-	canDeleteOwn := canDeleteAny || outletmw.HasServicePermission(r, h.rbac, "pos.orders.delete_own")
-	if canDeleteOwn && !canDeleteAny && outletHidesDraftButtonForCashier(r.Context(), h.client, order.OutletID, metaKeyHideDraftDeleteForCashier) {
-		canDeleteOwn = false
-	}
+	canDeleteAny, canDeleteOwn := h.draftDeleteRights(r, order.OutletID)
 	switch draftDeleteSkipReason(order.Status, order.UserID, callerID, canDeleteAny, canDeleteOwn) {
 	case "not_draft":
 		jsonError(w, "only draft orders can be deleted — void or return a finalized sale instead", http.StatusConflict)

@@ -1216,6 +1216,28 @@ func (s *Service) outstandingBalance(ctx context.Context, order *ent.POSOrder) f
 	return 0
 }
 
+// OrderBalance is an order's status and what is still to be collected on it.
+type OrderBalance struct {
+	Status      string
+	Outstanding float64
+}
+
+// OrderBalance reads the order as it stands after a payment. A completed order owes nothing at the
+// till: a credit sale completes with its money still in receivables.
+func (s *Service) OrderBalance(ctx context.Context, tenantID, orderID uuid.UUID) (OrderBalance, error) {
+	order, err := s.client.POSOrder.Query().
+		Where(posorder.ID(orderID), posorder.TenantID(tenantID)).
+		Only(ctx)
+	if err != nil {
+		return OrderBalance{}, fmt.Errorf("payments: load order balance: %w", err)
+	}
+	bal := OrderBalance{Status: order.Status}
+	if order.Status != orders.StatusCompleted {
+		bal.Outstanding = s.outstandingBalance(ctx, order)
+	}
+	return bal, nil
+}
+
 // RecomputePaidTotal recalculates an order's paid_total from its COMPLETED payments and
 // persists it on the order. It is the single write path for paid_total — called after every
 // payment mutation (record, confirm, void/edit) — so the payment-status filter, the row

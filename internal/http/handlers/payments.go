@@ -309,12 +309,22 @@ func (h *PaymentHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	jsonOK(w, map[string]any{
+	resp := map[string]any{
 		"payment_intent_id": result.PaymentIntentID,
 		"initiate_url":      result.InitiateURL,
 		"is_cash":           result.IsCash,
-	})
+	}
+	// What the order still owes after this payment, so the till never shows a part-paid sale as
+	// settled. The payment stands even when this read fails.
+	if bal, berr := h.paymentSvc.OrderBalance(r.Context(), tid, orderID); berr != nil {
+		h.log.Warn("read order balance after payment failed", zap.String("order_id", orderID.String()), zap.Error(berr))
+	} else {
+		resp["order_status"] = bal.Status
+		resp["outstanding"] = bal.Outstanding
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	jsonOK(w, resp)
 }
 
 // settleCreditInput is the body for POST /{tenantID}/pos/orders/{orderID}/payments/settle-credit.
