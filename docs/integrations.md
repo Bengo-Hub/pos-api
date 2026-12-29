@@ -703,6 +703,7 @@ Registered in router under `/{tenantID}/pos/online-orders/`:
 | `treasury.payment.failed` | treasury-api | Mark payment failed (`pos_payments.status = failed`) | ❌ Not wired — Sprint 6 |
 | `treasury.etims.invoice_transmitted` | treasury-api | Populate `pos_orders.etims_invoice_number` + `etims_qr_code_url` for receipt display | ❌ Not wired — Sprint 12 |
 | `ordering.order.status.changed` | ordering-backend | Create KDS ticket when hospitality order reaches `confirmed`/`preparing` | ❌ Not wired — Sprint 13 |
+| `erp.employee.upserted` | erp-api | Keep the HR employee number on the staff member with the same login. Once the person has left (`terminated` or `deleted` in the payload), deactivate that staff member: the till PIN stops working and the plan seat is free. A rehired person is switched back on by a manager under Staff, because that takes a seat again | Wired, leavers since 2026-12-29 |
 
 ---
 

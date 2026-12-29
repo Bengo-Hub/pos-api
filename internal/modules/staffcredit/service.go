@@ -188,17 +188,23 @@ func (s *Service) List(ctx context.Context, tenantID uuid.UUID, status string, f
 	return rows, total, err
 }
 
-// SyncEmployeeInfo applies an erp.employee.upserted event: it patches the local StaffMember (by
-// auth user id) with the HR employee number — the reverse staff↔employee sync. Best-effort: a
-// staff member that doesn't exist locally yet is skipped (the auth.user projection creates it).
-func (s *Service) SyncEmployeeInfo(ctx context.Context, tenantID, userID uuid.UUID, employeeNumber, name string) error {
-	if userID == uuid.Nil || employeeNumber == "" {
+// SyncEmployee applies an erp.employee.upserted event to the local StaffMember with the same
+// auth user id: it keeps the HR employee number, and once the person has left the company it
+// deactivates them, so their till PIN stops working and their seat is free. Bringing somebody back
+// is the manager's step, because that takes a seat of the plan. A staff member that doesn't exist
+// locally yet is skipped (the auth.user projection creates it).
+func (s *Service) SyncEmployee(ctx context.Context, tenantID, userID uuid.UUID, employeeNumber string, left bool) error {
+	if userID == uuid.Nil || (employeeNumber == "" && !left) {
 		return nil
 	}
-	n, err := s.db.StaffMember.Update().
-		Where(staffmember.TenantID(tenantID), staffmember.UserID(userID)).
-		SetErpEmployeeNumber(employeeNumber).
-		Save(ctx)
+	upd := s.db.StaffMember.Update().Where(staffmember.TenantID(tenantID), staffmember.UserID(userID))
+	if employeeNumber != "" {
+		upd.SetErpEmployeeNumber(employeeNumber)
+	}
+	if left {
+		upd.SetIsActive(false)
+	}
+	n, err := upd.Save(ctx)
 	if err != nil {
 		return err
 	}

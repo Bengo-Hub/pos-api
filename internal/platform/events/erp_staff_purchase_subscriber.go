@@ -51,7 +51,7 @@ func (s *ERPStaffPurchaseSubscriber) Subscribe(nc *nats.Conn) error {
 		s.handle(msg, "reversed")
 	}, nats.Durable("pos-erp-staff-purchase-reversed"), nats.AckWait(30*time.Second), nats.MaxDeliver(5))
 
-	// Reverse staff↔employee sync: patch the local StaffMember with the HR employee number.
+	// Staff follow their HR record: the employee number, and no till PIN once they have left.
 	sharedevents.SubscribeQueueWithRebind(s.log, js, "erp", "erp.employee.upserted", "pos-erp-employee-upserted", func(msg *nats.Msg) {
 		s.handleEmployeeUpserted(msg)
 	}, nats.Durable("pos-erp-employee-upserted"), nats.AckWait(30*time.Second), nats.MaxDeliver(5))
@@ -70,12 +70,13 @@ func (s *ERPStaffPurchaseSubscriber) handleEmployeeUpserted(msg *nats.Msg) {
 	userIDStr, _ := evt.Payload["auth_user_id"].(string)
 	userID, uerr := uuid.Parse(userIDStr)
 	empNo, _ := evt.Payload["employee_number"].(string)
-	name, _ := evt.Payload["name"].(string)
+	terminated, _ := evt.Payload["terminated"].(bool)
+	deleted, _ := evt.Payload["deleted"].(bool)
 	if tenantID == uuid.Nil || uerr != nil {
 		_ = msg.Ack()
 		return
 	}
-	if err := s.svc.SyncEmployeeInfo(context.Background(), tenantID, userID, empNo, name); err != nil {
+	if err := s.svc.SyncEmployee(context.Background(), tenantID, userID, empNo, terminated || deleted); err != nil {
 		s.log.Warn("employee-upserted sync failed (will retry)", zap.Error(err))
 		_ = msg.Nak()
 		return
