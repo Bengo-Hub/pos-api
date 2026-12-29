@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/serviceconfig"
+	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 )
 
 // ConfigKeyScreensaverIdleTimeoutSeconds is the service_config key holding the
@@ -131,6 +133,9 @@ func (h *ServiceConfigHandler) UpsertPlatformConfig(w http.ResponseWriter, r *ht
 	}
 
 	ctx := r.Context()
+	if !h.checkManaged(w, r, tenantconfig.Platform, key, body.ConfigValue) {
+		return
+	}
 
 	existing, _ := h.client.ServiceConfig.Query().
 		Where(serviceconfig.ConfigKey(key), serviceconfig.TenantIDIsNil()).
@@ -171,6 +176,22 @@ func (h *ServiceConfigHandler) UpsertPlatformConfig(w http.ResponseWriter, r *ht
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(toSCResponse(cfg, false))
+}
+
+// checkManaged refuses a value that one of the tenantconfig settings cannot use, and answers the
+// request then. Other keys are plain text.
+func (h *ServiceConfigHandler) checkManaged(w http.ResponseWriter, r *http.Request, owner uuid.UUID, key, value string) bool {
+	err := tenantconfig.Check(r.Context(), h.client, owner, key, value)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, tenantconfig.ErrInvalid):
+		jsonError(w, err.Error(), http.StatusUnprocessableEntity)
+	default:
+		h.logger.Error("failed to check service config", zap.Error(err), zap.String("key", key))
+		jsonError(w, "internal error", http.StatusInternalServerError)
+	}
+	return false
 }
 
 // ListTenantOverrides returns a specific tenant's config overrides (tenant_id=tenantID).
@@ -233,6 +254,9 @@ func (h *ServiceConfigHandler) UpsertTenantOverride(w http.ResponseWriter, r *ht
 	}
 
 	ctx := r.Context()
+	if !h.checkManaged(w, r, tenantID, key, body.ConfigValue) {
+		return
+	}
 
 	// Inherit config_type/is_secret from the platform default when one exists, so a tenant
 	// override never diverges in type from the key's platform-wide definition.

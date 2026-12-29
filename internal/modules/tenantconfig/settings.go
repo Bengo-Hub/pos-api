@@ -1,6 +1,7 @@
 package tenantconfig
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -203,6 +204,28 @@ func (l ApprovalLadder) Route(action string, amount float64) (levels []string, p
 	return levels, perLevel, critical
 }
 
+// validate checks what would otherwise fail later at the till.
+func (l ApprovalLadder) validate() error {
+	known := map[string]bool{}
+	for _, lv := range l.Levels {
+		if lv.Key == "" || len(lv.Roles) == 0 {
+			return errors.New("every ladder level needs a key and at least one role")
+		}
+		known[lv.Key] = true
+	}
+	for _, rule := range l.Rules {
+		for _, lv := range rule.Levels {
+			if !known[lv] {
+				return fmt.Errorf("rule for %s names an unknown level %s", rule.Action, lv)
+			}
+		}
+	}
+	if l.OwnerLevel != "" && !known[l.OwnerLevel] {
+		return errors.New("owner level must be one of the ladder levels")
+	}
+	return nil
+}
+
 func (l ApprovalLadder) firstLevel() string {
 	if len(l.Levels) > 0 {
 		return l.Levels[0].Key
@@ -249,6 +272,12 @@ type C2BAccountRef struct {
 // DefaultC2BAccountRef is off; when enabled the reference is the sale's number.
 func DefaultC2BAccountRef() C2BAccountRef {
 	return C2BAccountRef{Enabled: false, Format: "{order_number}"}
+}
+
+// validate renders the format for a sample sale.
+func (c C2BAccountRef) validate() error {
+	_, err := c.Reference("000001", "HQ")
+	return err
 }
 
 var nonRef = regexp.MustCompile(`[^A-Za-z0-9-]`)

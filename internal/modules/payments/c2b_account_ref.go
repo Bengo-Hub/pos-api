@@ -34,8 +34,11 @@ const C2BRouteSource = "pos-api"
 // paybillAccountRef renders the tenant's reference for a credit sale; ok is false when the tenant
 // has not enabled it.
 func (s *Service) paybillAccountRef(ctx context.Context, order *ent.POSOrder) (string, tenantconfig.C2BAccountRef, bool) {
-	cfg := tenantconfig.DefaultC2BAccountRef()
-	if err := tenantconfig.Decode(ctx, s.client, order.TenantID, tenantconfig.KeyC2BAccountRef, &cfg); err != nil || !cfg.Enabled {
+	cfg, err := tenantconfig.C2BAccountRefSetting.For(ctx, s.client, order.TenantID)
+	if err != nil {
+		s.log.Warn("paybill reference setting not read", zap.String("order", order.OrderNumber), zap.Error(err))
+	}
+	if err != nil || !cfg.Enabled {
 		return "", cfg, false
 	}
 	outletCode := ""

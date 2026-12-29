@@ -70,8 +70,10 @@ func (h *OffSystemSheetHandler) RegisterRoutes(pos chi.Router) {
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
 
 func (h *OffSystemSheetHandler) settings(ctx context.Context, tid uuid.UUID) tenantconfig.OffSystemReceipts {
-	c := tenantconfig.DefaultOffSystemReceipts()
-	_ = tenantconfig.Decode(ctx, h.client, tid, tenantconfig.KeyOffSystemReceipts, &c)
+	c, err := tenantconfig.OffSystemReceiptsSetting.For(ctx, h.client, tid)
+	if err != nil {
+		h.log.Warn("off-system receipts: using default", zap.Error(err))
+	}
 	return c
 }
 

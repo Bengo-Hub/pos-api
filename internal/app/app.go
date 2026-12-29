@@ -56,7 +56,6 @@ import (
 	shiftsmodule "github.com/bengobox/pos-service/internal/modules/shifts"
 	"github.com/bengobox/pos-service/internal/modules/staffcredit"
 	"github.com/bengobox/pos-service/internal/modules/tenant"
-	"github.com/bengobox/pos-service/internal/modules/tenantconfig"
 	treasurymodule "github.com/bengobox/pos-service/internal/modules/treasury"
 	webhookmodule "github.com/bengobox/pos-service/internal/modules/webhooks"
 	"github.com/bengobox/pos-service/internal/modules/yearrecap"
@@ -388,12 +387,9 @@ func New(ctx context.Context) (*App, error) {
 
 	// Centralized audit trail for sensitive/fraud-relevant actions.
 	auditSvc := audit.NewService(entClient, log)
-	// Per-till cashier limits and the approval ladder (C32). Platform defaults are seeded once
-	// (tenant rows exist only after a tenant customises them); every default is off.
+	// Per-till cashier limits and the approval ladder (C32). The defaults live in tenantconfig;
+	// every one is off until a company or the platform changes it.
 	approvalSvc := approvals.NewService(entClient, log, auditSvc)
-	if err := tenantconfig.EnsurePlatformDefaults(context.Background(), entClient); err != nil {
-		log.Warn("tenant settings: platform defaults not seeded", zap.Error(err))
-	}
 	// Close-of-day deposit instruction and variance reasons from treasury (C10, C6). A close waits
 	// at most a few seconds (retries included) and goes ahead without them on any failure.
 	cashControlClient := cashcontrol.NewClient(cfg.Treasury.ServiceURL, cfg.Treasury.InternalServiceKey, 6*time.Second, log)

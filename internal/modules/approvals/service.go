@@ -47,19 +47,18 @@ func NewService(client *ent.Client, log *zap.Logger, auditSvc *audit.Service) *S
 
 // Ladder returns the tenant's approval ladder.
 func (s *Service) Ladder(ctx context.Context, tid uuid.UUID) tenantconfig.ApprovalLadder {
-	l := tenantconfig.DefaultApprovalLadder()
-	if err := tenantconfig.Decode(ctx, s.client, tid, tenantconfig.KeyApprovalLadder, &l); err != nil {
+	l, err := tenantconfig.ApprovalLadderSetting.For(ctx, s.client, tid)
+	if err != nil {
 		s.log.Warn("approval ladder: using default", zap.Error(err))
-		return tenantconfig.DefaultApprovalLadder()
 	}
 	return l
 }
 
 // Limits returns the tenant's cashier limits.
 func (s *Service) Limits(ctx context.Context, tid uuid.UUID) tenantconfig.CashierLimits {
-	c := tenantconfig.DefaultCashierLimits()
-	if err := tenantconfig.Decode(ctx, s.client, tid, tenantconfig.KeyCashierLimits, &c); err != nil {
-		return tenantconfig.DefaultCashierLimits()
+	c, err := tenantconfig.CashierLimitsSetting.For(ctx, s.client, tid)
+	if err != nil {
+		s.log.Warn("cashier limits: using default", zap.Error(err))
 	}
 	return c
 }

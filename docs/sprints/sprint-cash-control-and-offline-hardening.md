@@ -2,7 +2,7 @@
 
 Backlog: `codevertex-private-docs/shared-docs-internal/backlog/2026-12-cash-control-commerce-backlog.md` (rows C11, C12, C13, C32). Commercial context: `codevertex-private-docs/winstar-proposal/Winstar-Proposal-Codevertex.pdf`.
 
-Every new behaviour is a tenant setting with a platform default (pos-api `tenantconfig`, stored in `service_config`). A tenant row exists only once the tenant customises a setting; Reset deletes it. The defaults keep today's behaviour, so existing tenants see no change until they switch something on. Nothing here is plan-gated.
+Every new behaviour is a tenant setting with a platform default (pos-api `tenantconfig`, stored in `service_config`). A tenant row exists only once the tenant customises a setting and holds only the fields that differ from the platform; Reset deletes it. The defaults live in code and are not seeded. The layering is the shared `httpware/settings` package. The defaults keep today's behaviour, so existing tenants see no change until they switch something on. Nothing here is plan-gated.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
@@ -11,7 +11,7 @@ Every new behaviour is a tenant setting with a platform default (pos-api `tenant
 | `pos.c2b_account_reference` | off, `{order_number}` | Paybill account reference printed on a credit sale |
 | `pos.off_system_receipts` | off, photo required, tolerance 1 | Off-system receipt sheets |
 
-Endpoints: `GET/PUT/DELETE /{tenant}/pos/tenant-settings/{key}` (PUT and DELETE need a config permission and are audited with before and after).
+Endpoints: `GET/PUT/DELETE /{tenant}/pos/tenant-settings/{key}` (PUT and DELETE need a config permission and are audited with before and after). PUT takes the whole setting or only the fields to change; a value the setting cannot use is a 422. The platform owner changes a default through `PUT /admin/config/{key}`, with the same check.
 
 ## C13 offline hardening
 

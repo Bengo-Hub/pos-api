@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -16,7 +17,7 @@ import (
 
 // TenantSettingsHandler lets a tenant view, customise and reset the platform-default settings in
 // tenantconfig (cashier limits, approval ladder, paybill account reference, off-system receipts).
-// Customise writes the tenant's own row; reset deletes it so the platform default applies again.
+// Customise stores the fields the tenant changed; reset deletes them so the platform applies again.
 type TenantSettingsHandler struct {
 	log    *zap.Logger
 	client *ent.Client
@@ -48,11 +49,26 @@ func (h *TenantSettingsHandler) List(w http.ResponseWriter, r *http.Request) {
 	for _, key := range tenantconfig.Keys() {
 		res, err := tenantconfig.Resolve(r.Context(), h.client, tid, key)
 		if err != nil {
+			// The others are still worth showing.
 			h.log.Warn("tenant settings: resolve", zap.String("key", key), zap.Error(err))
+			continue
 		}
 		out = append(out, res)
 	}
 	respondJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+// fail answers a tenantconfig error.
+func (h *TenantSettingsHandler) fail(w http.ResponseWriter, key string, err error) {
+	switch {
+	case errors.Is(err, tenantconfig.ErrUnknownKey):
+		jsonError(w, "unknown setting", http.StatusNotFound)
+	case errors.Is(err, tenantconfig.ErrInvalid):
+		jsonError(w, err.Error(), http.StatusUnprocessableEntity)
+	default:
+		h.log.Error("tenant settings", zap.String("key", key), zap.Error(err))
+		jsonError(w, "internal error", http.StatusInternalServerError)
+	}
 }
 
 // Get handles GET /{tenant}/pos/tenant-settings/{key}.
@@ -63,20 +79,17 @@ func (h *TenantSettingsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := chi.URLParam(r, "key")
-	if _, ok := tenantconfig.Lookup(key); !ok {
-		jsonError(w, "unknown setting", http.StatusNotFound)
-		return
-	}
 	res, err := tenantconfig.Resolve(r.Context(), h.client, tid, key)
 	if err != nil {
-		jsonError(w, "internal error", http.StatusInternalServerError)
+		h.fail(w, key, err)
 		return
 	}
 	respondJSON(w, http.StatusOK, res)
 }
 
-// Put handles PUT /{tenant}/pos/tenant-settings/{key} with the whole JSON value as the body.
-// Changing the approval ladder or cashier limits is a rule change and is audited before/after.
+// Put handles PUT /{tenant}/pos/tenant-settings/{key} with the JSON object as the body: the whole
+// setting or only the fields to change. Only what differs from the platform is stored. Changing
+// the approval ladder or cashier limits is a rule change and is audited before/after.
 func (h *TenantSettingsHandler) Put(w http.ResponseWriter, r *http.Request) {
 	if !requireConfigPermission(w, r, true) {
 		return
@@ -87,26 +100,25 @@ func (h *TenantSettingsHandler) Put(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := chi.URLParam(r, "key")
-	if _, ok := tenantconfig.Lookup(key); !ok {
-		jsonError(w, "unknown setting", http.StatusNotFound)
-		return
-	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 256<<10))
 	if err != nil || !json.Valid(body) {
 		jsonError(w, "body must be the JSON value", http.StatusBadRequest)
 		return
 	}
-	if msg := validateTenantSetting(key, body); msg != "" {
-		jsonError(w, msg, http.StatusUnprocessableEntity)
+	before, err := tenantconfig.Resolve(r.Context(), h.client, tid, key)
+	if err != nil {
+		h.fail(w, key, err)
 		return
 	}
-	before, _ := tenantconfig.Resolve(r.Context(), h.client, tid, key)
 	if err := tenantconfig.Customise(r.Context(), h.client, tid, key, body); err != nil {
-		h.log.Error("tenant settings: customise", zap.String("key", key), zap.Error(err))
-		jsonError(w, err.Error(), http.StatusBadRequest)
+		h.fail(w, key, err)
 		return
 	}
-	after, _ := tenantconfig.Resolve(r.Context(), h.client, tid, key)
+	after, err := tenantconfig.Resolve(r.Context(), h.client, tid, key)
+	if err != nil {
+		h.fail(w, key, err)
+		return
+	}
 	h.record(r, tid, "settings.customised", key, before.Value, after.Value)
 	respondJSON(w, http.StatusOK, after)
 }
@@ -123,66 +135,19 @@ func (h *TenantSettingsHandler) Reset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := chi.URLParam(r, "key")
-	if _, ok := tenantconfig.Lookup(key); !ok {
-		jsonError(w, "unknown setting", http.StatusNotFound)
-		return
-	}
+	// A row that cannot be read is a reason to reset it, so the state before is optional here.
 	before, _ := tenantconfig.Resolve(r.Context(), h.client, tid, key)
 	if err := tenantconfig.Reset(r.Context(), h.client, tid, key); err != nil {
-		jsonError(w, "internal error", http.StatusInternalServerError)
+		h.fail(w, key, err)
 		return
 	}
-	after, _ := tenantconfig.Resolve(r.Context(), h.client, tid, key)
+	after, err := tenantconfig.Resolve(r.Context(), h.client, tid, key)
+	if err != nil {
+		h.fail(w, key, err)
+		return
+	}
 	h.record(r, tid, "settings.reset", key, before.Value, after.Value)
 	respondJSON(w, http.StatusOK, after)
-}
-
-// validateTenantSetting decodes the value into its type and checks the rules that would otherwise
-// fail later at the till.
-func validateTenantSetting(key string, body []byte) string {
-	switch key {
-	case tenantconfig.KeyC2BAccountRef:
-		c := tenantconfig.DefaultC2BAccountRef()
-		if err := json.Unmarshal(body, &c); err != nil {
-			return "invalid paybill account reference setting"
-		}
-		if _, err := c.Reference("000001", "HQ"); err != nil {
-			return err.Error()
-		}
-	case tenantconfig.KeyApprovalLadder:
-		l := tenantconfig.DefaultApprovalLadder()
-		if err := json.Unmarshal(body, &l); err != nil {
-			return "invalid approval ladder"
-		}
-		known := map[string]bool{}
-		for _, lv := range l.Levels {
-			if lv.Key == "" || len(lv.Roles) == 0 {
-				return "every ladder level needs a key and at least one role"
-			}
-			known[lv.Key] = true
-		}
-		for _, rule := range l.Rules {
-			for _, lv := range rule.Levels {
-				if !known[lv] {
-					return "rule for " + rule.Action + " names an unknown level " + lv
-				}
-			}
-		}
-		if l.OwnerLevel != "" && !known[l.OwnerLevel] {
-			return "owner level must be one of the ladder levels"
-		}
-	case tenantconfig.KeyCashierLimits:
-		c := tenantconfig.DefaultCashierLimits()
-		if err := json.Unmarshal(body, &c); err != nil {
-			return "invalid cashier limits"
-		}
-	case tenantconfig.KeyOffSystemReceipts:
-		c := tenantconfig.DefaultOffSystemReceipts()
-		if err := json.Unmarshal(body, &c); err != nil {
-			return "invalid off-system receipt setting"
-		}
-	}
-	return ""
 }
 
 func (h *TenantSettingsHandler) record(r *http.Request, tid uuid.UUID, action, key string, before, after json.RawMessage) {
