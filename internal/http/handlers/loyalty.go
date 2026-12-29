@@ -18,10 +18,13 @@ import (
 	entla "github.com/bengobox/pos-service/internal/ent/loyaltyaccount"
 	entlp "github.com/bengobox/pos-service/internal/ent/loyaltyprogram"
 	entlt "github.com/bengobox/pos-service/internal/ent/loyaltytransaction"
+	entorder "github.com/bengobox/pos-service/internal/ent/posorder"
 	entpospayment "github.com/bengobox/pos-service/internal/ent/pospayment"
 	entref "github.com/bengobox/pos-service/internal/ent/referral"
 	enttender "github.com/bengobox/pos-service/internal/ent/tender"
 	"github.com/bengobox/pos-service/internal/modules/customers"
+	"github.com/bengobox/pos-service/internal/modules/orders"
+	"github.com/bengobox/pos-service/internal/modules/payments"
 	"github.com/bengobox/pos-service/internal/platform/events"
 )
 
@@ -30,6 +33,19 @@ type LoyaltyHandler struct {
 	db        *ent.Client
 	customers *customers.Resolver
 	publisher *events.Publisher
+	settle    orderSettlement
+}
+
+// orderSettlement closes an order its payments cover and says what is still owed
+// (payments.Service).
+type orderSettlement interface {
+	RecheckCompletion(ctx context.Context, tenantID, orderID uuid.UUID) error
+	OrderBalance(ctx context.Context, tenantID, orderID uuid.UUID) (payments.OrderBalance, error)
+}
+
+// SetSettlement wires the payment service, so points that cover a bill close it.
+func (h *LoyaltyHandler) SetSettlement(s orderSettlement) {
+	h.settle = s
 }
 
 // NewLoyaltyHandler builds the handler. res links new accounts to the CRM; nil saves them
@@ -977,6 +993,30 @@ func (h *LoyaltyHandler) RedeemToOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Read behind the account lock, so a second tap sees the payment the first one recorded.
+	order, err := tx.POSOrder.Query().
+		Where(entorder.ID(orderID), entorder.TenantID(tid)).
+		Only(r.Context())
+	if err != nil {
+		if ent.IsNotFound(err) {
+			jsonError(w, "order not found", http.StatusNotFound)
+			return
+		}
+		h.log.Error("redeem-to-order: load order failed", zap.Error(err))
+		jsonError(w, "failed to load order", http.StatusInternalServerError)
+		return
+	}
+	switch order.Status {
+	case orders.StatusDraft, orders.StatusOpen, orders.StatusPendingPayment:
+	default:
+		jsonError(w, "this sale is already closed", http.StatusConflict)
+		return
+	}
+	if order.TotalAmount > 0 && order.PaidTotal+0.01 >= order.TotalAmount {
+		jsonError(w, "this sale is already paid", http.StatusConflict)
+		return
+	}
+
 	newBalance := lockedAcc.PointsBalance - body.Points
 	if _, err := tx.LoyaltyAccount.UpdateOneID(aid).SetPointsBalance(newBalance).Save(r.Context()); err != nil {
 		h.log.Error("redeem-to-order: balance update failed", zap.Error(err))
@@ -1024,12 +1064,27 @@ func (h *LoyaltyHandler) RedeemToOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	committed = true
 
-	jsonOK(w, map[string]any{
+	resp := map[string]any{
 		"balance":        newBalance,
 		"amount_applied": amount,
 		"currency":       "KES",
 		"tender_id":      tender.ID,
 		"payment":        pay,
 		"transaction":    ltx,
-	})
+		"is_cash":        true, // settles at the till, as on POST /payments/intent
+	}
+	// Points that cover the bill close it like any other tender, and the till is told what is
+	// left. The redemption stands even when either step fails.
+	if h.settle != nil {
+		if err := h.settle.RecheckCompletion(r.Context(), tid, orderID); err != nil {
+			h.log.Error("redeem-to-order: close paid order failed", zap.String("order_id", orderID.String()), zap.Error(err))
+		}
+		if bal, err := h.settle.OrderBalance(r.Context(), tid, orderID); err != nil {
+			h.log.Warn("redeem-to-order: read order balance failed", zap.String("order_id", orderID.String()), zap.Error(err))
+		} else {
+			resp["order_status"] = bal.Status
+			resp["outstanding"] = bal.Outstanding
+		}
+	}
+	jsonOK(w, resp)
 }

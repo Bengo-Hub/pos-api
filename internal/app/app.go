@@ -515,6 +515,7 @@ func New(ctx context.Context) (*App, error) {
 
 	// Loyalty programs (Sprint 10)
 	loyaltyHandler := handlers.NewLoyaltyHandler(log, entClient, customerResolver)
+	loyaltyHandler.SetSettlement(paymentSvc)
 	if pub := orderSvc.GetPublisher(); pub != nil {
 		loyaltyHandler.SetPublisher(pub)
 	}

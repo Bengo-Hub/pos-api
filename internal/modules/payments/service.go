@@ -3,6 +3,7 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -1033,6 +1034,9 @@ func staffCreditFromOrder(order *ent.POSOrder) (staffID uuid.UUID, months int, o
 	return id, months, true
 }
 
+// ErrNoPaymentForIntent means the till holds no payment for a treasury intent.
+var ErrNoPaymentForIntent = errors.New("payments: no payment found for the treasury intent")
+
 // ConfirmPaymentByIntentID is called by the treasury.payment.succeeded NATS subscriber.
 // It finds the pending local payment for the given treasury intent ID and marks it completed,
 // then completes the order if fully paid. settledAmount is the amount treasury ACTUALLY
@@ -1053,12 +1057,19 @@ func (s *Service) ConfirmPaymentByIntentID(ctx context.Context, tenantID uuid.UU
 	if err == nil && len(payments) == 0 && folio {
 		return nil
 	}
-	if err != nil || len(payments) == 0 {
-		return fmt.Errorf("payments: no pending payment found for intent %s", intentID)
+	if err != nil {
+		return fmt.Errorf("payments: load payment for intent %s: %w", intentID, err)
+	}
+	if len(payments) == 0 {
+		return ErrNoPaymentForIntent
 	}
 
 	for _, p := range payments {
 		if p.Status == StatusCompleted {
+			// An earlier delivery recorded the money but may have stopped before closing the order.
+			if o := p.Edges.Order; o != nil && o.Status != orders.StatusCompleted {
+				s.completeOrderIfFullyPaid(ctx, o)
+			}
 			continue
 		}
 		upd := s.client.POSPayment.UpdateOne(p).SetStatus(StatusCompleted)

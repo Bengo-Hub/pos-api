@@ -3,8 +3,10 @@ package payments
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	sharedevents "github.com/Bengo-Hub/shared-events"
 	"github.com/google/uuid"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
+	"github.com/bengobox/pos-service/internal/modules/orders"
 )
 
 // TreasurySubscriber handles NATS events published by treasury-api.
@@ -101,44 +104,66 @@ func (s *TreasurySubscriber) subscribePaymentSuccess(js nats.JetStreamContext) e
 	// "treasury.payment.success"; a JetStream durable's filter subject is immutable, so we must use a
 	// new durable name to rebind. The orphaned consumer is removed during deploy.
 	sharedevents.SubscribeQueueWithRebind(s.log, js, "treasury", "treasury.payment.succeeded", "pos-treasury-payment-succeeded", func(msg *nats.Msg) {
-		defer func() { _ = msg.Ack() }()
-
-		var evt treasuryPaymentEvent
-		if err := json.Unmarshal(msg.Data, &evt); err != nil {
-			s.log.Error("treasury.payment.succeeded: unmarshal", zap.Error(err))
+		if err := s.confirmPayment(msg.Data); err != nil {
+			orders.RetryEvent(s.log, msg, "treasury.payment.succeeded", err)
 			return
 		}
-
-		intentID, _ := evt.Payload["payment_intent_id"].(string)
-		if intentID == "" {
-			intentID, _ = evt.Payload["intent_id"].(string)
-		}
-		if intentID == "" {
-			s.log.Warn("treasury.payment.succeeded: missing intent id", zap.Any("payload", evt.Payload))
-			return
-		}
-
-		if !s.entitled(context.Background(), evt.TenantID, "basic_treasury_access") {
-			s.log.Debug("treasury.payment.succeeded: tenant lacks basic_treasury_access — skipping POS sync",
-				zap.String("tenant_id", evt.TenantID))
-			return
-		}
-		tenantID, _ := uuid.Parse(evt.TenantID)
-		// Pass the amount treasury ACTUALLY settled (payload "amount", stringified decimal)
-		// so the local pending row is corrected if the captured amount differs from the
-		// intent's opening amount — a payment can only count what was really collected.
-		settled := parseEventAmount(evt.Payload["amount"])
-		// Gateway-resolved payer name (Paystack customer; M-Pesa STK carries none) → stamped onto
-		// the POS payment so the receipt shows who paid for online payments.
-		payerName, _ := evt.Payload["payer_name"].(string)
-		paymentRef, _ := evt.Payload["payment_reference"].(string)
-		if paymentRef == "" {
-			paymentRef, _ = evt.Payload["provider_reference"].(string)
-		}
-		if err := s.paymentSvc.ConfirmPaymentByIntentID(context.Background(), tenantID, intentID, settled, payerName, paymentRef); err != nil {
-			s.log.Error("treasury.payment.succeeded: confirm payment", zap.String("intent", intentID), zap.Error(err))
-		}
+		_ = msg.Ack()
 	}, nats.Durable("pos-treasury-payment-succeeded"), nats.ManualAck())
+	return nil
+}
+
+// eventTimeout keeps the handling of one event inside JetStream's 30 second acknowledgement window.
+const eventTimeout = 25 * time.Second
+
+// confirmPayment marks the till's payment as collected. An error means "try this event again": the
+// customer has paid, and dropping the event leaves the sale unpaid on the till, ready to be rung up
+// a second time. An event the till has nothing to do with is not an error.
+func (s *TreasurySubscriber) confirmPayment(data []byte) error {
+	var evt treasuryPaymentEvent
+	if err := json.Unmarshal(data, &evt); err != nil {
+		s.log.Error("treasury.payment.succeeded: unmarshal", zap.Error(err))
+		return nil
+	}
+
+	intentID, _ := evt.Payload["payment_intent_id"].(string)
+	if intentID == "" {
+		intentID, _ = evt.Payload["intent_id"].(string)
+	}
+	if intentID == "" {
+		s.log.Warn("treasury.payment.succeeded: missing intent id", zap.Any("payload", evt.Payload))
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), eventTimeout)
+	defer cancel()
+	if !s.entitled(ctx, evt.TenantID, "basic_treasury_access") {
+		s.log.Debug("treasury.payment.succeeded: tenant lacks basic_treasury_access — skipping POS sync",
+			zap.String("tenant_id", evt.TenantID))
+		return nil
+	}
+	tenantID, _ := uuid.Parse(evt.TenantID)
+	// Pass the amount treasury ACTUALLY settled (payload "amount", stringified decimal)
+	// so the local pending row is corrected if the captured amount differs from the
+	// intent's opening amount — a payment can only count what was really collected.
+	settled := parseEventAmount(evt.Payload["amount"])
+	// Gateway-resolved payer name (Paystack customer; M-Pesa STK carries none) → stamped onto
+	// the POS payment so the receipt shows who paid for online payments.
+	payerName, _ := evt.Payload["payer_name"].(string)
+	paymentRef, _ := evt.Payload["payment_reference"].(string)
+	if paymentRef == "" {
+		paymentRef, _ = evt.Payload["provider_reference"].(string)
+	}
+	err := s.paymentSvc.ConfirmPaymentByIntentID(ctx, tenantID, intentID, settled, payerName, paymentRef)
+	if errors.Is(err, ErrNoPaymentForIntent) {
+		// Payments of the other services arrive here too.
+		if source, _ := evt.Payload["source_service"].(string); source != "pos" {
+			return nil
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("intent %s: %w", intentID, err)
+	}
 	return nil
 }
 
@@ -161,7 +186,12 @@ func parseEventAmount(v any) float64 {
 
 func (s *TreasurySubscriber) subscribePaymentFailed(js nats.JetStreamContext) error {
 	sharedevents.SubscribeQueueWithRebind(s.log, js, "treasury", "treasury.payment.failed", "pos-treasury-payment-failed", func(msg *nats.Msg) {
-		defer func() { _ = msg.Ack() }()
+		retrying := false
+		defer func() {
+			if !retrying {
+				_ = msg.Ack()
+			}
+		}()
 
 		var evt treasuryPaymentEvent
 		if err := json.Unmarshal(msg.Data, &evt); err != nil {
@@ -181,7 +211,8 @@ func (s *TreasurySubscriber) subscribePaymentFailed(js nats.JetStreamContext) er
 			return
 		}
 		if err := s.paymentSvc.FailPaymentByIntentID(context.Background(), intentID); err != nil {
-			s.log.Error("treasury.payment.failed: mark failed", zap.String("intent", intentID), zap.Error(err))
+			retrying = true
+			orders.RetryEvent(s.log, msg, "treasury.payment.failed", err, zap.String("intent", intentID))
 		}
 	}, nats.Durable("pos-treasury-payment-failed"), nats.ManualAck())
 	return nil

@@ -26,6 +26,12 @@ func retryDelay(delivered uint64, delays []time.Duration) (delay time.Duration, 
 	return delays[attempt], true
 }
 
+// RetryEvent is retryOrDrop on the online order schedule, for the other modules' subscribers. Their
+// consumers must allow at least five deliveries.
+func RetryEvent(log *zap.Logger, msg *nats.Msg, what string, err error, fields ...zap.Field) {
+	retryOrDrop(log, msg, orderEventRetryDelays, what, err, fields...)
+}
+
 // retryOrDrop sends a message whose handling failed back to the queue for later, or drops it after
 // the last delivery. what names the event for whoever reads the log.
 func retryOrDrop(log *zap.Logger, msg *nats.Msg, delays []time.Duration, what string, err error, fields ...zap.Field) {
