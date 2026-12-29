@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,7 +76,7 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 			endpoint := r.Method + " " + r.URL.Path
 			// Hash the body so a key reused with a different body is refused; the handler still
 			// reads the full body from the restored reader.
-			reqHash, ok := hashRequestBody(r)
+			reqBody, reqHash, ok := hashRequestBody(r)
 			if !ok {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "could not read request body"})
 				return
@@ -131,7 +133,7 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 					})
 					return
 				}
-				if existing.RequestHash != "" && existing.RequestHash != reqHash {
+				if existing.RequestHash != "" && existing.RequestHash != reqHash && !isOfflineSaleReplay(r, key, reqBody) {
 					// Same key, different body: never replay another request's response.
 					writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 						"error": "Idempotency-Key already used with a different request body",
@@ -198,20 +200,40 @@ func Idempotency(client *ent.Client) func(http.Handler) http.Handler {
 // maxHashedBody caps how much of a body is buffered for hashing; POS request bodies are small.
 const maxHashedBody = 8 << 20
 
-// hashRequestBody returns the hex SHA-256 of the body and puts the body back for the handler.
-func hashRequestBody(r *http.Request) (string, bool) {
+// hashRequestBody returns the body and its hex SHA-256, and puts the body back for the handler.
+func hashRequestBody(r *http.Request) ([]byte, string, bool) {
 	if r.Body == nil || r.Body == http.NoBody {
 		sum := sha256.Sum256(nil)
-		return hex.EncodeToString(sum[:]), true
+		return nil, hex.EncodeToString(sum[:]), true
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, maxHashedBody+1))
 	_ = r.Body.Close()
 	if err != nil || len(b) > maxHashedBody {
-		return "", false
+		return nil, "", false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), true
+	return b, hex.EncodeToString(sum[:]), true
+}
+
+// isOfflineSaleReplay reports whether a request is the offline queue re-sending the sale this key
+// was first used for. When the answer to an online send is lost, the till queues the same sale and
+// its replay adds offline_created_at and who rang it up, so the bodies never match although the
+// sale is the same one: client_reference equals the key. The till then needs the stored order back
+// to close its queued bill. An online resend has no offline_created_at and is still refused, since
+// its cart may have been edited and must not be answered with the earlier bill.
+func isOfflineSaleReplay(r *http.Request, key string, body []byte) bool {
+	if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, "/pos/orders") {
+		return false
+	}
+	var in struct {
+		ClientReference  string `json:"client_reference"`
+		OfflineCreatedAt string `json:"offline_created_at"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return false
+	}
+	return in.ClientReference == key && in.OfflineCreatedAt != ""
 }
 
 // retryableClientStatus lists the 4xx answers that depend on state or extra input the client
