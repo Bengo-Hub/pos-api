@@ -281,6 +281,16 @@ func (p *Publisher) PublishDeviceRegistered(ctx context.Context, tenantID uuid.U
 	return p.publish(ctx, tenantID, "device.registered", data)
 }
 
+// PublishShift publishes pos.shift.opened, or pos.shift.closed when ended, for a shift somebody
+// started or ended by hand. Consumed by erp-api, which keeps the person's attendance in step for
+// companies whose plan has ERP.
+func (p *Publisher) PublishShift(ctx context.Context, tenantID uuid.UUID, ended bool, data map[string]any) error {
+	if ended {
+		return p.publish(ctx, tenantID, "shift.closed", data)
+	}
+	return p.publish(ctx, tenantID, "shift.opened", data)
+}
+
 // PublishTableCreated publishes a pos.table.created event.
 // Consumed by subscriptions-api to track max_tables plan limit usage.
 func (p *Publisher) PublishTableCreated(ctx context.Context, tenantID uuid.UUID, data map[string]any) error {

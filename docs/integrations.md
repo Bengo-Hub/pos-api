@@ -695,6 +695,7 @@ Registered in router under `/{tenantID}/pos/online-orders/`:
 | (restock policy) | `restock` flag on the return/exchange/resync payloads | `false` means the goods were written off: inventory leaves stock unchanged and the treasury refund carries `cost: 0` (no COGS reversal). Decided at completion from OutletSetting.metadata `return_no_restock_reasons` (default damaged, defective, expired) or the manager's per-return choice |
 | `pos.return.restock_requested` | Restock resync (`POST /pos/returns/restock/resync`) | inventory-api only, so a retry never re-settles money or re-notifies the customer |
 | `pos.daily_closing.completed` | Daily close run | treasury-api (reconciliation) |
+| `pos.shift.opened`, `pos.shift.closed` | A shift that somebody starts or ends by hand on the till (`session_id`, `user_id`, `outlet_id`, `outlet_name`, `at`). A shift the auto-end worker closes is not announced, because it ends hours after the person left | erp-api, only for companies whose plan has ERP: the start clocks the person in when they are not clocked in yet, the end clocks them out |
 
 ### Events Consumed (NATS Subscribers)
 

@@ -185,9 +185,36 @@ func (h *DeviceHandler) OpenSession(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to open session", http.StatusInternalServerError)
 		return
 	}
+	h.publishShift(r.Context(), session, false)
 
 	w.WriteHeader(http.StatusCreated)
 	jsonOK(w, session)
+}
+
+// publishShift announces a shift that was started or ended. The shift itself is already saved, so a
+// failure is only logged.
+func (h *DeviceHandler) publishShift(ctx context.Context, session *ent.POSDeviceSession, ended bool) {
+	if h.pub == nil || session.UserID == uuid.Nil {
+		return
+	}
+	at := session.OpenedAt
+	if ended && session.ClosedAt != nil {
+		at = *session.ClosedAt
+	}
+	data := map[string]any{
+		"session_id": session.ID.String(),
+		"user_id":    session.UserID.String(),
+		"at":         at.UTC().Format(time.RFC3339Nano),
+	}
+	if dev, err := h.client.POSDevice.Query().Where(posdevice.ID(session.DeviceID)).WithOutlet().Only(ctx); err == nil {
+		data["outlet_id"] = dev.OutletID.String()
+		if dev.Edges.Outlet != nil {
+			data["outlet_name"] = dev.Edges.Outlet.Name
+		}
+	}
+	if err := h.pub.PublishShift(ctx, session.TenantID, ended, data); err != nil {
+		h.log.Warn("shift event not published", zap.String("session_id", session.ID.String()), zap.Bool("ended", ended), zap.Error(err))
+	}
 }
 
 // resolveOrCreateDevice finds an existing POSDevice for the outlet (from JWT claims or
@@ -394,6 +421,10 @@ func (h *DeviceHandler) CloseSession(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to close session", http.StatusInternalServerError)
 		return
 	}
+
+	// Only a shift somebody ended counts as going home; the auto-end worker says nothing, because
+	// it closes a forgotten shift hours after the person left.
+	h.publishShift(r.Context(), updated, true)
 
 	variance := closingFloat - expectedCash
 
