@@ -26,7 +26,7 @@ func TestKitchenChitPrintsEachKindOnItsOwnLine(t *testing.T) {
 		"notes":     "well done",
 	}}, nil))
 	for _, want := range []string{
-		"1   House Roasted Chicken","    Special, Family Platter",
+		"1x  House Roasted Chicken", "    Special, Family Platter",
 		"\n    Wet fry\n", "\n    With: Chips, Kachumbari,\n    Steamed vegetables\n", "\n    No: Onions\n", "* well done",
 	} {
 		if !bytes.Contains(out, []byte(want)) {

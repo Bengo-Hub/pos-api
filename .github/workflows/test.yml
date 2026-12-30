@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
-      # Throwaway CI database under the address the tests look for; each test makes its own schema.
+      # Throwaway CI database under the address the tests look for. Most tests make their own schema;
+      # the catalog tests use the tables the Migrate step creates.
       postgres:
         image: postgres:17
         env:
@@ -48,6 +49,9 @@ jobs:
       - name: Vet
         if: ${{ !cancelled() }}
         run: go vet ./...
+      - name: Migrate
+        if: ${{ !cancelled() }}
+        run: go run ./cmd/migrate
       - name: Test
         if: ${{ !cancelled() }}
         run: go test ./... -count=1 -timeout 30m
