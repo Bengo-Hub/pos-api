@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -446,11 +447,11 @@ func (s *Service) stepTreasuryGL(ctx context.Context, rev *ent.POSReversal, tena
 	// The reversal splits by what the reversed part of the sale was paid with (see
 	// tenderSplitForReversal): real money goes back through the refund channel, store and exchange
 	// credit back to the customer as store credit, a complimentary part goes back against the
-	// complimentary expense the sale debited (treasury's "complimentary" channel, no money moves),
-	// and whatever is left is written off against AR (on account, or an edit-added line never
-	// collected). A loyalty part goes with the money, because treasury booked it as cash at the till. Each bucket is capped at what
-	// is left of the amount, in that order; a sub-cent rest goes to the last refunded portion so the
-	// posted portions add up.
+	// complimentary expense the sale debited (treasury's "complimentary" channel, no money moves), a
+	// loyalty points part against the points discount the sale debited (the customer gets the points
+	// back in stepLoyaltyCommission), and whatever is left is written off against AR (on account, or
+	// an edit-added line never collected). Each bucket is capped at what is left of the amount, in
+	// that order; a sub-cent rest goes to the last refunded portion so the posted portions add up.
 	split := s.tenderSplitForReversal(ctx, rev)
 	left := rev.Amount
 	take := func(v float64) float64 {
@@ -467,10 +468,13 @@ func (s *Service) stepTreasuryGL(ctx context.Context, rev *ent.POSReversal, tena
 	cashNetted := take(split.money)
 	storeCredit := take(split.storeCredit)
 	complimentary := take(split.complimentary)
+	points := take(split.points)
 	arPortion := money.Round2(left)
 	if arPortion <= 0.009 {
 		arPortion = 0
 		switch {
+		case points > 0:
+			points = money.Round2(points + left)
 		case complimentary > 0:
 			complimentary = money.Round2(complimentary + left)
 		case storeCredit > 0:
@@ -602,11 +606,11 @@ func (s *Service) stepTreasuryGL(ctx context.Context, rev *ent.POSReversal, tena
 		return post(suffix+"folio-rest", folioRestReferenceType, "cash", money.Round2(amount-fAmount), money.Round2(tax-fTax), money.Round2(cost-fCost))
 	}
 
-	// The portions go in a fixed order (money, store credit, complimentary, AR write-off), each only
+	// The portions go in a fixed order (money, store credit, complimentary, points, AR write-off), each only
 	// after the one before it went through. The money portion goes as pos_return (treasury raises the
 	// one credit-note document for it), every other portion as ReversalRestReferenceType. A single portion keeps the
 	// reversal id; a split gives each portion its own deterministic id ("cash", "store-credit",
-	// "complimentary", "ar"), so a retry books each once. Tax and cost follow each portion's share of
+	// "complimentary", "loyalty", "ar"), so a retry books each once. Tax and cost follow each portion's share of
 	// the amount and the last portion takes the rounding rest. The complimentary part of a wholly
 	// complimentary sale carries no tax, since treasury booked that sale without VAT
 	// (PostComplimentarySale); a part complimentary sale was booked with VAT on the whole sale
@@ -625,6 +629,9 @@ func (s *Service) stepTreasuryGL(ctx context.Context, rev *ent.POSReversal, tena
 	}
 	if complimentary > 0 {
 		portions = append(portions, portion{suffix: "complimentary", name: "complimentary", channel: "complimentary", amount: complimentary, untaxed: split.wholeComplimentary})
+	}
+	if points > 0 {
+		portions = append(portions, portion{suffix: "loyalty", name: "loyalty points", channel: payments.RefundChannelLoyalty, amount: points})
 	}
 	if arPortion > 0 {
 		portions = append(portions, portion{suffix: "ar", name: "AR write-off", channel: "offset_invoice", amount: arPortion})
@@ -691,6 +698,9 @@ type tenderSplit struct {
 	// wholeComplimentary: the sale as it now stands was paid wholly with complimentary, the same
 	// test pos-api uses to send it as selling_scheme complimentary (booked without VAT).
 	wholeComplimentary bool
+	// points: paid with loyalty points; no money came in, so it goes back against the points
+	// discount. pointsBefore is what points paid on the sale before this reversal.
+	points, pointsBefore float64
 }
 
 // tenderSplitForReversal works out which tenders back THIS reversal. On-account rows are left out
@@ -707,9 +717,9 @@ type tenderSplit struct {
 // The payment rows are not changed by stepTreasuryGL, so a retry derives the same split.
 //
 // Non-money tenders (payments.IsNonMoneyTender) are never money: a complimentary part goes back
-// against the complimentary expense, and a customer or exchange credit part goes back as store
-// credit, never cash. A loyalty part counts as money: treasury has no loyalty account and booked
-// it as cash at the till, so reversing it as money is what undoes that booking.
+// against the complimentary expense, a customer or exchange credit part goes back as store credit,
+// never cash, and a loyalty points part goes back against the points discount (treasury account
+// 4420, since 2026-12-30).
 // An on-account (credit) payment row is explicitly EXCLUDED even when netPayments touched it —
 // its "netted_from - netted_to" delta is a shrinking treasury AR debt, not cash the till ever
 // held, so counting it here misclassified the whole reversed amount as cash-backed and made
@@ -734,25 +744,34 @@ func (s *Service) tenderSplitForReversal(ctx context.Context, rev *ent.POSRevers
 		if strings.EqualFold(method, payments.TenderComplimentary) && p.Status == "completed" {
 			compPaid += p.Amount
 		}
+		isPoints := payments.IsPointsPayment(p)
 		amount := 0.0
 		if rev.Scope == entposreversal.ScopeFull {
 			if p.Status != "completed" {
 				continue
 			}
 			amount = p.Amount
-		} else {
-			rmeta, ok := p.PaymentData["reversal"].(map[string]any)
-			if !ok {
-				continue
+			if isPoints {
+				out.pointsBefore += p.Amount
 			}
-			if num, _ := rmeta["reversal_number"].(string); num != rev.ReversalNumber {
+		} else {
+			rmeta, _ := p.PaymentData["reversal"].(map[string]any)
+			if num, _ := rmeta["reversal_number"].(string); rmeta == nil || num != rev.ReversalNumber {
+				if isPoints && p.Status == "completed" {
+					out.pointsBefore += p.Amount
+				}
 				continue
 			}
 			from, _ := rmeta["netted_from"].(float64)
 			to, _ := rmeta["netted_to"].(float64)
 			amount = from - to
+			if isPoints {
+				out.pointsBefore += from
+			}
 		}
 		switch {
+		case isPoints:
+			out.points += amount
 		case payments.IsStoreCreditTender(method):
 			out.storeCredit += amount
 		case strings.EqualFold(method, payments.TenderComplimentary):
@@ -875,7 +894,20 @@ func (s *Service) stepLoyaltyCommission(ctx context.Context, rev *ent.POSReversa
 		}
 	}
 
-	parts := make([]string, 0, 2)
+	parts := make([]string, 0, 3)
+	// Points the customer paid with come back first, so the clawback below finds them in the balance.
+	if split := s.tenderSplitForReversal(ctx, rev); split.points > 0.009 && split.pointsBefore > 0.009 {
+		share := math.Min(split.points/split.pointsBefore, 1)
+		d, rerr := salecorrection.ReturnRedeemedPoints(ctx, s.client, rev.TenantID, order.ID, share, "Reversal "+rev.ReversalNumber)
+		if rerr != nil {
+			// The sale is undone, so the customer must not be left without the points: fail the
+			// step, which the Retry endpoint runs again.
+			return "", "", false, fmt.Errorf("give the loyalty points back: %w", rerr)
+		}
+		if d != "" {
+			parts = append(parts, d)
+		}
+	}
 	if d := salecorrection.ReverseLoyalty(ctx, s.log, s.client, rev.TenantID, order.ID, ratio, "Reversal "+rev.ReversalNumber); d != "" {
 		parts = append(parts, d)
 	}

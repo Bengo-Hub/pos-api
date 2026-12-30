@@ -50,6 +50,8 @@ pos-ui:
 
 ## Open
 
-- [ ] Loyalty points in the books. treasury-api books a `loyalty` tender like money received, on the cash account it picks for the largest tender. Points are not money. Choose an account (a loyalty expense or a discount given) before a shop starts taking points at the till.
-- [ ] Old part-paid drafts and unpaid duplicates made before the fix are still in the data. Each needs the shop's word before it is voided or completed.
+- [x] Loyalty points in the books. Decided 2026-12-30: points are a discount. treasury-api books them to 4420 Loyalty Points Discount, which lowers revenue, and VAT stays on the full price. A sale reversal sends the points part as refund channel `loyalty` and gives the customer the points back (`salecorrection.ReturnRedeemedPoints`). Tests: `reversals/points_reversal_test.go`, `reversals/full_void_test.go`. treasury-api ships first, because an older one does not know the channel.
+- [ ] A customer return of a sale paid with points still refunds money unless staff choose another method. Decided 2026-12-30: the part paid with points comes back as points, and only the part paid with money is refunded as money.
+- [x] Unpaid duplicates made before the fix. The ones the shop confirmed are voided, each marked with the sale it repeats.
+- [ ] Part-paid drafts made before the fix. Left open on purpose (2026-12-30) until the shops say what became of each.
 - [ ] An online payment that succeeds on a voided order has no screen. It has never happened, so I built none.

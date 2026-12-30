@@ -145,7 +145,7 @@ func TestFullVoidRefundsTheRealTendersThroughTheRefundChannel(t *testing.T) {
 // Non-money tenders are never refunded as money, on a partial or a full reversal: a complimentary
 // part goes back against the complimentary expense (treasury's complimentary channel), and an
 // exchange or customer credit part goes back to the customer as store credit through treasury's
-// store_credit channel. A loyalty part goes with the money (treasury booked it as cash).
+// store_credit channel, and a loyalty points part goes back against the points discount.
 func TestReversalNeverRefundsNonMoneyTendersAsCash(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -176,16 +176,21 @@ func TestReversalNeverRefundsNonMoneyTendersAsCash(t *testing.T) {
 			want: []wantPortion{{"complimentary", ReversalRestReferenceType, "", 300, 0}},
 		},
 		{
-			// Treasury has no loyalty account and booked the loyalty part as cash at the till, so it
-			// is reversed with the money: one portion under the reversal id.
+			// Points are a discount in the books (owner, 2026-12-30), so only the cash goes back as
+			// cash and the points part gives the discount back.
 			name: "full: cash 100 + loyalty 200", scope: "full", qty: 3,
 			pays: []pay{{"cash", 100, 0}, {"loyalty", 200, 10}},
-			want: []wantPortion{{"cash", "pos_return", "", 300, 60}},
+			want: []wantPortion{{"cash", "pos_return", "cash", 100, 20}, {"loyalty", ReversalRestReferenceType, "loyalty", 200, 40}},
 		},
 		{
 			name: "full: wholly loyalty", scope: "full", qty: 3,
 			pays: []pay{{"loyalty", 300, 0}},
-			want: []wantPortion{{"cash", "pos_return", "", 300, 60}},
+			want: []wantPortion{{"loyalty", ReversalRestReferenceType, "", 300, 60}},
+		},
+		{
+			name: "partial: 200 off a sale of cash 200 + loyalty 100", scope: "partial", qty: 2,
+			pays: []pay{{"cash", 200, 10}, {"loyalty", 100, 0}},
+			want: []wantPortion{{"cash", "pos_return", "cash", 100, 20}, {"loyalty", ReversalRestReferenceType, "loyalty", 100, 20}},
 		},
 		{
 			name: "partial: 200 off a sale of cash 200 + exchange credit 100", scope: "partial", qty: 2,

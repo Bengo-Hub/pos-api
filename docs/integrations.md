@@ -209,11 +209,14 @@ integrated service, each step tracked on the `pos_reversals` row (steps JSON) an
    paid): real money goes back through the refund channel (cash, M-Pesa, card, room folio), customer
    and exchange credit go back as `store_credit` (own id `"store-credit"` when split), a
    complimentary part goes as channel `complimentary` (own id `"complimentary"`; treasury credits the
-   complimentary expense, no money moves; no tax when the sale was wholly complimentary), a loyalty
-   part goes with the money (treasury booked it as cash at the till), and the rest (on account, or
+   complimentary expense, no money moves; no tax when the sale was wholly complimentary), a part paid
+   with loyalty points goes as channel `loyalty` (own id `"loyalty"`; treasury credits 4420 Loyalty
+   Points Discount, no money moves, and the points go back to the customer's loyalty account; owner
+   decision 2026-12-30, before that it was refunded as money), and the rest (on account, or
    edit-added value never collected) goes as `offset_invoice` (fixed 2026-11-13; before, every full
    void was written off against AR and non-money tenders were refunded as cash). The
-   `complimentary` channel needs the treasury-api release that adds it, so treasury ships first.
+   `complimentary` and `loyalty` channels need the treasury-api release that adds them, so treasury
+   ships first.
    The first portion that gave the customer something real back (money, or an on-account debt
    reduced) goes as `pos_return` and carries the credit-note document; every other portion goes as
    `pos_reversal_rest` (2026-11-14, review L-3). So a complimentary or store-credit-only void gets

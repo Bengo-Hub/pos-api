@@ -57,6 +57,25 @@ var nonMoneyTenders = map[string]bool{
 	"loyalty":            true,
 }
 
+// RefundChannelLoyalty is treasury's channel for the part of a reversed sale that was paid with
+// loyalty points. Points are a discount in the books (4420), so it gives the discount back and pays
+// no money out. The customer gets the points back (salecorrection.ReturnRedeemedPoints).
+const RefundChannelLoyalty = "loyalty"
+
+// IsPointsPayment reports whether a payment row was paid with loyalty points. The till records those
+// with the redeemed points and no method (see LoyaltyHandler.RedeemToOrder).
+func IsPointsPayment(p *ent.POSPayment) bool {
+	if _, ok := p.PaymentData["points_redeemed"]; ok {
+		return true
+	}
+	method, _ := p.PaymentData["method"].(string)
+	switch canonicalTenderMethod(method) {
+	case "loyalty", "loyalty_points":
+		return true
+	}
+	return false
+}
+
 // IsNonMoneyTender reports whether a tender method never brought money in (on account, store
 // credit, exchange credit, complimentary, loyalty), so a refund must never go back through it as
 // money.

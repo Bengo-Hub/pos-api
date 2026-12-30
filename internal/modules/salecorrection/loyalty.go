@@ -20,6 +20,7 @@ import (
 	entcommissionrecord "github.com/bengobox/pos-service/internal/ent/commissionrecord"
 	entla "github.com/bengobox/pos-service/internal/ent/loyaltyaccount"
 	entloyaltytransaction "github.com/bengobox/pos-service/internal/ent/loyaltytransaction"
+	"github.com/bengobox/pos-service/internal/modules/customers"
 )
 
 // ReverseLoyalty claws back a prorated share of the points an order earned (auto-earn +
@@ -105,6 +106,93 @@ func ReverseLoyalty(ctx context.Context, log *zap.Logger, client *ent.Client, te
 		parts = append(parts, fmt.Sprintf("%d loyalty pt(s) clawed back", actual))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// ReturnRedeemedPoints gives back the points a customer paid an order with, when that part of the
+// sale is undone. share is the part of the points payment being undone (1 for all of it). It counts
+// from what earlier corrections have not given back yet, and a second call with the same reasonRef
+// returns nothing, so a retried step never gives points twice. Lifetime points stay as they are:
+// redeeming never lowered them.
+func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, orderID uuid.UUID, share float64, reasonRef string) (string, error) {
+	tx, err := client.Tx(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }() // no effect after Commit
+
+	redeemed, err := tx.LoyaltyTransaction.Query().
+		Where(
+			entloyaltytransaction.TenantID(tenantID),
+			entloyaltytransaction.OrderID(orderID),
+			entloyaltytransaction.TypeField("redeem"),
+		).
+		All(ctx)
+	if err != nil {
+		return "", fmt.Errorf("load redeemed points: %w", err)
+	}
+	accounts := map[uuid.UUID]bool{}
+	for _, t := range redeemed {
+		accounts[t.AccountID] = true
+	}
+
+	notePrefix := fmt.Sprintf("Correction %s: returned ", reasonRef)
+	returned := 0
+	for accountID := range accounts {
+		// Locked before the sums are read, so two corrections of one sale never both return them. A
+		// merged account is followed to the one that took over its points and transactions.
+		acc, err := customers.LockAccount(ctx, tx, tenantID, accountID, true)
+		if err != nil {
+			return "", fmt.Errorf("load loyalty account: %w", err)
+		}
+		txns, err := tx.LoyaltyTransaction.Query().
+			Where(
+				entloyaltytransaction.TenantID(tenantID),
+				entloyaltytransaction.OrderID(orderID),
+				entloyaltytransaction.AccountID(acc.ID),
+				entloyaltytransaction.TypeFieldIn("redeem", "reversal"),
+			).
+			All(ctx)
+		if err != nil {
+			return "", fmt.Errorf("load loyalty transactions: %w", err)
+		}
+		open, done := 0, false
+		for _, t := range txns {
+			switch {
+			case t.TypeField == "redeem":
+				open -= t.Points
+			case t.Points > 0:
+				open -= t.Points
+				done = done || strings.HasPrefix(t.Notes, notePrefix)
+			}
+		}
+		back := int(math.Round(float64(open) * share))
+		if done || back <= 0 {
+			continue
+		}
+		balance := acc.PointsBalance + back
+		if err := tx.LoyaltyAccount.UpdateOneID(acc.ID).SetPointsBalance(balance).Exec(ctx); err != nil {
+			return "", fmt.Errorf("return points: %w", err)
+		}
+		if err := tx.LoyaltyTransaction.Create().
+			SetTenantID(tenantID).
+			SetAccountID(acc.ID).
+			SetOrderID(orderID).
+			SetTypeField("reversal").
+			SetPoints(back).
+			SetBalanceAfter(balance).
+			SetNotes(fmt.Sprintf("%s%d point(s) paid on the sale", notePrefix, back)).
+			Exec(ctx); err != nil {
+			return "", fmt.Errorf("record returned points: %w", err)
+		}
+		returned += back
+	}
+	if returned == 0 {
+		return "", nil
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("return points: %w", err)
+	}
+	return fmt.Sprintf("%d loyalty pt(s) given back", returned), nil
 }
 
 // ReverseCommission voids the still-pending CommissionRecord(s) tied to an order (or, when
