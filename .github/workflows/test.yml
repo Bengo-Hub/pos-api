@@ -51,7 +51,9 @@ jobs:
         run: go vet ./...
       - name: Migrate
         if: ${{ !cancelled() }}
-        run: go run ./cmd/migrate
+        run: |
+          psql "postgres://postgres:postgres@localhost:5432/pos" -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
+          go run ./cmd/migrate
       - name: Test
         if: ${{ !cancelled() }}
         run: go test ./... -count=1 -timeout 30m
