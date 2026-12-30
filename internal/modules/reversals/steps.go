@@ -465,10 +465,12 @@ func (s *Service) stepTreasuryGL(ctx context.Context, rev *ent.POSReversal, tena
 		left = money.Round2(left - v)
 		return v
 	}
+	// Points first: when earlier returns already refunded part of the sale, less than the tenders add
+	// up to is left, and what was paid with points must not go out as money.
+	points := take(split.points)
 	cashNetted := take(split.money)
 	storeCredit := take(split.storeCredit)
 	complimentary := take(split.complimentary)
-	points := take(split.points)
 	arPortion := money.Round2(left)
 	if arPortion <= 0.009 {
 		arPortion = 0
@@ -778,6 +780,19 @@ func (s *Service) tenderSplitForReversal(ctx context.Context, rev *ent.POSRevers
 			out.complimentary += amount
 		default:
 			out.money += amount
+		}
+	}
+	if out.pointsBefore > 0 {
+		// Returns completed earlier gave part of the points back already (their payment rows stay as
+		// they are). Points netted beyond what is left were money in fact.
+		back, berr := salecorrection.PointsValueReturned(ctx, s.client, rev.TenantID, rev.OrderID)
+		if berr != nil {
+			s.log.Warn("reversal: earlier points returns not read", zap.String("reversal", rev.ReversalNumber), zap.Error(berr))
+		}
+		out.pointsBefore = math.Max(money.Round2(out.pointsBefore-back), 0)
+		if over := money.Round2(out.points - out.pointsBefore); over > 0 {
+			out.points -= over
+			out.money += over
 		}
 	}
 	if compPaid > 0 {

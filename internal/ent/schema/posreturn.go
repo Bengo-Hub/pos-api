@@ -54,10 +54,11 @@ func (POSReturn) Fields() []ent.Field {
 		field.Enum("refund_channel").
 			// mtn_momo_manual, airtel_money_manual, other_manual, card_manual and mpesa_manual
 			// refund a sale the way it was paid; room_folio credits a room-charged sale back to
-			// the open stay's folio (2026-11-12). The column is a plain varchar with no CHECK
-			// constraint, so the new values need no DDL.
+			// the open stay's folio (2026-11-12); loyalty is a return wholly paid with loyalty
+			// points, which come back as points (2026-12-30). The column is a plain varchar with
+			// no CHECK constraint, so the new values need no DDL.
 			Values("cash", "mpesa", "bank", "cheque", "store_credit", "offset_invoice",
-				"mtn_momo_manual", "airtel_money_manual", "other_manual", "card_manual", "mpesa_manual", "room_folio").
+				"mtn_momo_manual", "airtel_money_manual", "other_manual", "card_manual", "mpesa_manual", "room_folio", "loyalty").
 			Optional().
 			Nillable().
 			Comment("How the refund is settled to the customer; passed to treasury as refund_channel and surfaced as the returns-list refund_method column"),

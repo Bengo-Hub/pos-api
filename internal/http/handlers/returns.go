@@ -133,6 +133,10 @@ type returnResponse struct {
 	// RoomStayOpen is set on the return detail when the sale was charged to a room stay that is
 	// still open: the refund is then credited to the guest's room bill (payments.RefundChannelRoomFolio).
 	RoomStayOpen bool `json:"room_stay_open,omitempty"`
+	// PointsPart is set on the detail of a return not completed yet: the part of the refund amount
+	// that was paid with loyalty points and will come back as points (returns.PointsPart). An
+	// exchange has none here, because only its leftover is refunded.
+	PointsPart float64 `json:"points_part,omitempty"`
 }
 
 // returnOutletNames resolves each return's branch name in one batched query. A return saved with
@@ -219,6 +223,13 @@ func (h *ReturnHandler) withOrderNumber(ctx context.Context, tid uuid.UUID, ret 
 			h.log.Warn("return: room stay lookup failed", zap.String("return_id", ret.ID.String()), zap.Error(serr))
 		}
 		resp.RoomStayOpen = stay != nil
+		if ret.ReturnType != posreturn.ReturnTypeExchange {
+			part, _, perr := returns.PointsPart(ctx, h.client, ret, ret.RefundAmount)
+			if perr != nil {
+				h.log.Warn("return: points part lookup failed", zap.String("return_id", ret.ID.String()), zap.Error(perr))
+			}
+			resp.PointsPart = part
+		}
 	}
 	return resp
 }

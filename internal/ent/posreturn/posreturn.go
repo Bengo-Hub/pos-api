@@ -211,6 +211,7 @@ const (
 	RefundChannelCardManual        RefundChannel = "card_manual"
 	RefundChannelMpesaManual       RefundChannel = "mpesa_manual"
 	RefundChannelRoomFolio         RefundChannel = "room_folio"
+	RefundChannelLoyalty           RefundChannel = "loyalty"
 )
 
 func (rc RefundChannel) String() string {
@@ -220,7 +221,7 @@ func (rc RefundChannel) String() string {
 // RefundChannelValidator is a validator for the "refund_channel" field enum values. It is called by the builders before save.
 func RefundChannelValidator(rc RefundChannel) error {
 	switch rc {
-	case RefundChannelCash, RefundChannelMpesa, RefundChannelBank, RefundChannelCheque, RefundChannelStoreCredit, RefundChannelOffsetInvoice, RefundChannelMtnMomoManual, RefundChannelAirtelMoneyManual, RefundChannelOtherManual, RefundChannelCardManual, RefundChannelMpesaManual, RefundChannelRoomFolio:
+	case RefundChannelCash, RefundChannelMpesa, RefundChannelBank, RefundChannelCheque, RefundChannelStoreCredit, RefundChannelOffsetInvoice, RefundChannelMtnMomoManual, RefundChannelAirtelMoneyManual, RefundChannelOtherManual, RefundChannelCardManual, RefundChannelMpesaManual, RefundChannelRoomFolio, RefundChannelLoyalty:
 		return nil
 	default:
 		return fmt.Errorf("posreturn: invalid enum value for refund_channel field: %q", rc)

@@ -112,7 +112,7 @@ func (s *Service) RetryPendingRefunds(ctx context.Context) int {
 	for _, ret := range rets {
 		r, ok := mainRefundFromMetadata(ret.Metadata)
 		if !ok {
-			s.updateFolioRestMeta(ctx, ret.ID, clearPendingRefund)
+			s.updateReturnMeta(ctx, ret.ID, clearPendingRefund)
 			continue
 		}
 		ref, linesSent, err := s.postMainRefund(ctx, ret, r)
@@ -206,7 +206,7 @@ func (s *Service) completePendingRefund(ctx context.Context, returnID uuid.UUID,
 
 // recordRefundFailure counts a failed retry and, at the cap, takes the refund out of the queue.
 func (s *Service) recordRefundFailure(ctx context.Context, returnID uuid.UUID) {
-	s.updateFolioRestMeta(ctx, returnID, func(md map[string]any) {
+	s.updateReturnMeta(ctx, returnID, func(md map[string]any) {
 		attempts, _ := md[MetaRefundAttempts].(float64)
 		attempts++
 		md[MetaRefundAttempts] = attempts

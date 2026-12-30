@@ -8,7 +8,9 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	entpospayment "github.com/bengobox/pos-service/internal/ent/pospayment"
+	entposreturn "github.com/bengobox/pos-service/internal/ent/posreturn"
 	"github.com/bengobox/pos-service/internal/modules/payments"
+	"github.com/bengobox/pos-service/internal/modules/salecorrection"
 )
 
 // seedPointsPayment turns the sale's "loyalty" payment into the row the till writes (the redeemed
@@ -75,6 +77,34 @@ func TestReversalGivesRedeemedPointsBack(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Half the sale was returned first, and that return gave half the points back. Cancelling the other
+// half gives back the points that are left and pays out only the money that is left.
+func TestReversalAfterAReturnCountsThePointsGivenBack(t *testing.T) {
+	ctx := context.Background()
+	rec, trc := newRecordingTreasuryServer(t)
+	svc, client := newTestReversalsService(t, trc)
+	rev := seedTenderReversal(t, svc, client, "full", 1.5, false, pay{"cash", 100, 0}, pay{"loyalty", 200, 10})
+	acc := seedPointsPayment(t, client, rev, 400, 250) // 50 left after the sale, 200 given back
+	client.LoyaltyTransaction.Create().SetTenantID(rev.TenantID).SetAccountID(acc.ID).SetOrderID(rev.OrderID).
+		SetTypeField("reversal").SetPoints(200).SetBalanceAfter(250).SetNotes("Correction RET-1: returned 200 point(s) paid on the sale").ExecX(ctx)
+	client.POSReturn.Create().SetTenantID(rev.TenantID).SetOutletID(uuid.New()).SetOrderID(rev.OrderID).
+		SetReturnNumber("RET-1").SetReturnType(entposreturn.ReturnTypeRefund).SetStatus(entposreturn.StatusCompleted).
+		SetReason("x").SetRefundAmount(150).SetRequestedBy(uuid.New()).
+		SetMetadata(map[string]any{salecorrection.MetaPointsValue: 100.0}).ExecX(ctx)
+
+	runReversalMoneySteps(t, svc, rev)
+	checkPortions(t, rev, recordedCalls(rec), []wantPortion{
+		{"cash", "pos_return", "cash", 50, 10},
+		{payments.RefundChannelLoyalty, ReversalRestReferenceType, "loyalty", 100, 20},
+	})
+	if _, _, _, err := svc.stepLoyaltyCommission(ctx, rev); err != nil {
+		t.Fatalf("stepLoyaltyCommission: %v", err)
+	}
+	if got := client.LoyaltyAccount.GetX(ctx, acc.ID).PointsBalance; got != 450 {
+		t.Errorf("points = %d, want 450", got)
 	}
 }
 

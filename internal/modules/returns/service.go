@@ -467,6 +467,22 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 		exchangeCredit = exchange.ExchangeCredit
 	}
 	paidOut := settleAmount - exchangeCredit
+	// The part the customer paid with loyalty points comes back as points, in this transaction, and
+	// only the rest is refunded. A return with nothing else to settle goes to treasury wholly on the
+	// loyalty channel; otherwise the points part is a second treasury portion (pointsRest).
+	pointsValue, pointsBack, perr := s.returnPoints(ctx, tx, ret, paidOut)
+	if perr != nil {
+		return nil, nil, fmt.Errorf("complete return: loyalty points: %w", perr)
+	}
+	paidOut -= pointsValue
+	if exchange != nil {
+		exchange.PointsValue = pointsValue
+	}
+	onlyPoints := pointsValue > 0 && settleAmount-pointsValue <= 0.009
+	if onlyPoints {
+		folioStay, refundChannel = nil, payments.RefundChannelLoyalty
+		update = update.SetRefundChannel(posreturn.RefundChannelLoyalty)
+	}
 	// The folio is credited at most what it still owes, so a folio the guest already settled is
 	// never driven negative; the rest (restAmount) is refunded through restChannel as a second
 	// treasury portion. The credit is written in the same transaction as the completion, so a
@@ -494,8 +510,14 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 			restAmount = 0
 		}
 	}
-	rest := folioRest{Amount: restAmount, Channel: restChannel}
-	restPending := false
+	rests := map[restKind]*restRefund{}
+	if restAmount > 0 {
+		rests[folioRest] = &restRefund{Amount: restAmount, Channel: restChannel}
+	}
+	if pointsValue > 0 && !onlyPoints {
+		rests[pointsRest] = &restRefund{Amount: pointsValue, Channel: payments.RefundChannelLoyalty}
+	}
+	restPending := map[restKind]bool{}
 	// A return of a fiscalised sale must reach KRA as a refund of the returned lines. The lines go
 	// with the refund below when money is settled; otherwise the credit note is raised on its own.
 	fiscal := s.fiscalRefundFor(ctx, tenantSlug, ret, lines)
@@ -503,7 +525,7 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 	var treasuryRefundRef string
 	var pendingRefund *mainRefund
 	if settleAmount > 0.009 && s.treasuryClient != nil {
-		if ret.ReturnType == posreturn.ReturnTypeStoreCredit && !onAccount {
+		if ret.ReturnType == posreturn.ReturnTypeStoreCredit && !onAccount && !onlyPoints {
 			refundChannel = "store_credit"
 			// Stored, so pos.return.completed tells treasury's GL backstop the same channel.
 			update = update.SetNillableRefundChannel(refundChannelPtr(refundChannel))
@@ -526,14 +548,14 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 			currency = origOrder.Currency
 		}
 
-		// A folio credit capped by what the folio owed leaves restAmount for the chosen channel:
-		// it goes to treasury as a second portion under its own deterministic reference id, with
-		// its share of tax and cost; the first portion keeps the lines and the exchange credit.
+		// A rest (what a folio no longer owed, or the points part) goes to treasury as its own
+		// portion under a deterministic reference id, with its share of tax and cost; the first
+		// portion keeps the lines and the exchange credit.
 		firstAmount, firstTax, firstCost := settleAmount, taxAmount, costAmount
-		if restAmount > 0 {
-			ratio := restAmount / settleAmount
+		for _, rest := range rests {
+			ratio := rest.Amount / settleAmount
 			rest.Tax, rest.Cost = money.Round2(taxAmount*ratio), money.Round2(costAmount*ratio)
-			firstAmount, firstTax, firstCost = settleAmount-restAmount, taxAmount-rest.Tax, costAmount-rest.Cost
+			firstAmount, firstTax, firstCost = firstAmount-rest.Amount, firstTax-rest.Tax, firstCost-rest.Cost
 		}
 		refundResp, refundErr := s.treasuryClient.CreateRefund(ctx, tenantSlug, returnID.String(), treasury.RefundRequest{
 			SourceService:      "pos",
@@ -570,19 +592,23 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 			update = update.SetTreasuryRefundRef(treasuryRefundRef)
 			refundSent = true
 		}
-		// The rest goes only after the main refund went through, under its own reference type
-		// (no second credit note). Otherwise it waits as pending for RetryPendingFolioRests; the
-		// return.completed backstop books only the main part (ledger_refund_amount), so the rest
-		// is never reversed twice.
-		if restAmount > 0 {
-			restPending = true
+		// A rest goes only after the main refund went through, under its own reference type (no
+		// second credit note). Otherwise it waits as pending for RetryPendingRests; the
+		// return.completed backstop books only the main part (ledger_refund_amount), so a rest is
+		// never reversed twice.
+		for _, kind := range restKinds {
+			rest := rests[kind]
+			if rest == nil {
+				continue
+			}
+			restPending[kind] = true
 			if refundSent {
-				if rerr := s.postFolioRest(ctx, tenantSlug, ret, rest); rerr != nil {
-					s.log.Error("treasury refund of the part beyond the folio credit failed (non-fatal; retried later)",
-						zap.Error(rerr), zap.String("return_id", returnID.String()),
-						zap.String("refund_channel", rest.Channel), zap.Float64("amount", restAmount))
+				if rerr := s.postRest(ctx, tenantSlug, ret, kind, *rest); rerr != nil {
+					s.log.Error("treasury rest refund failed (non-fatal; retried later)",
+						zap.Error(rerr), zap.String("kind", kind.prefix), zap.String("return_id", returnID.String()),
+						zap.String("refund_channel", rest.Channel), zap.Float64("amount", rest.Amount))
 				} else {
-					restPending = false
+					restPending[kind] = false
 				}
 			}
 		}
@@ -619,18 +645,16 @@ func (s *Service) CompleteReturn(ctx context.Context, tenantID uuid.UUID, tenant
 	// in cash, leaves the drawer.
 	if folioCredit > 0 {
 		md[MetaFolioCredit] = folioCredit
-		if restAmount > 0 {
-			md[MetaFolioRestAmount] = restAmount
-			md[MetaFolioRestChannel] = restChannel
-			md[MetaFolioRestTax] = rest.Tax
-			md[MetaFolioRestCost] = rest.Cost
-			if restPending {
-				md[MetaFolioRestPending] = true
-			}
-			if restChannel == string(posreturn.RefundChannelCash) {
-				md[MetaCashPaidOut] = restAmount
-			}
+		if restAmount > 0 && restChannel == string(posreturn.RefundChannelCash) {
+			md[MetaCashPaidOut] = restAmount
 		}
+	}
+	for kind, rest := range rests {
+		kind.toMetadata(md, *rest, restPending[kind])
+	}
+	if pointsValue > 0 {
+		md[MetaPointsValue] = pointsValue
+		md[MetaPointsReturned] = pointsBack
 	}
 	// Inventory confirms the restock (and where the goods went) via inventory.return.restocked;
 	// until then the return reads "restock pending". A write-off is final here: nothing goes
@@ -758,10 +782,16 @@ func (s *Service) completedPayload(ctx context.Context, ret *ent.POSReturn, line
 		// before the restock policy carry no decision and restock as before.
 		"restock": ret.Metadata[mdRestockDecision] != decisionWriteOff,
 	}
-	// A room-charged return refunds the part beyond the folio credit as its own treasury refund
+	// The part beyond a folio credit and the points part are their own treasury refunds
 	// (RestRefundReferenceType). ledger_refund_amount is what is booked under the return id, so
-	// treasury's GL backstop reverses only that; refund_amount stays the customer's whole refund.
-	rest, _ := ret.Metadata[MetaFolioRestAmount].(float64)
+	// treasury's GL backstop reverses only that; refund_amount stays the return's whole value.
+	rest, restTax := 0.0, 0.0
+	for _, kind := range restKinds {
+		if r, ok := kind.fromMetadata(ret.Metadata); ok {
+			rest += r.Amount
+			restTax += r.Tax
+		}
+	}
 	if rest > 0.009 {
 		payload["ledger_refund_amount"] = ret.RefundAmount - rest
 	}
@@ -769,10 +799,7 @@ func (s *Service) completedPayload(ctx context.Context, ret *ent.POSReturn, line
 	// books the return before the S2S refund does (RR3-M2). Less the rest's share when a rest was
 	// refunded under its own reference.
 	if tax := s.resolveReturnTax(ctx, ret.OrderID, lines); tax > 0.009 {
-		if restTax, _ := ret.Metadata[MetaFolioRestTax].(float64); rest > 0.009 && restTax > 0 {
-			tax -= restTax
-		}
-		if tax > 0.009 {
+		if tax -= restTax; tax > 0.009 {
 			payload["tax_amount"] = money.Round2(tax)
 		}
 	}

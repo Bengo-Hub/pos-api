@@ -83,6 +83,23 @@ was never part of `discount_total`.
   already took from it, so one tender can be refunded more than it received (a sale paid 600 by
   M-Pesa and 400 cash refunds a 700 return entirely by M-Pesa); the cashier picks another method
   when that is wrong.
+  Returns of a sale paid with loyalty points (owner decision 2026-12-30, `returns/points.go`): the part
+  paid with points comes back as points and only the rest is refunded, whatever method was picked, so
+  nobody turns points into cash. Points and money paid for every item in the same proportion: a return
+  of 580 on a sale of 1,160 paid 400 in points and 760 in cash gives back 200 in points and 380 in
+  cash. Earlier returns of the sale are counted, so the parts never exceed what was paid. For an
+  exchange only the leftover is split. The points go back in the same transaction that completes the
+  return. When the whole return is points it goes to treasury as channel `loyalty` under `pos_return`
+  and the return stores `refund_channel` `loyalty`, which a client cannot send. Otherwise the points
+  part is a second treasury refund on channel `loyalty`, reference type `pos_return_rest`, id
+  `uuid.NewSHA1(return_id, "loyalty")`, with the same waiting and retry rules as the folio rest below
+  (metadata `points_rest_*`). The return keeps `points_value` (money) and `points_returned` (points).
+  The return detail carries `points_part` until completion and the exchange result `points_value`, so
+  pos-ui tells the cashier how much money to hand over. If the loyalty account was deleted, the whole
+  return is refunded by the picked method. Cancelling what is left of a sale after such a return counts
+  the points already given back.
+  An exchange keeps its points in the replacement: returning that replacement later refunds it as
+  paid by exchange credit, not as points.
   Charge to Room (S2-20, 2026-11-12): `POST .../payments/intent` with `tenderMethod` `room_charge` and `roomId` writes the folio line (`pos_order_id` set, metadata `source: pos_room_charge`) and a completed payment in one transaction under the order and stay row locks, and completes the order with no treasury intent. It is idempotent per request: pos-ui sends `idempotencyKey` (one per Charge to Room screen plus the room, at most 100 characters; a longer key gets a 400). Without a key the server treats a request for the same order, room and amount as a retry, so an API client that splits one bill evenly onto one room must send keys. Either way a bill split across two rooms posts both and a hand-posted line never blocks it. A sale cannot carry both the complimentary payment method and a room charge (422 either way); the message tells the cashier to comp the free items as a discount (the manual discount, with its reason and manager approval) and charge the rest to the room, and a whole-bill comp still uses Complimentary. Treasury holds the room charge on the 1430 Guest Ledger until checkout, apart from the city ledger (1400 AR). It needs the till payment permission like any tender, and `paid_total` counts it as paid, since the debt sits on the folio. `pos.sale.finalized` carries `selling_scheme` `room_charge` (or `mixed`) and `room_charge_amount`, and a folio payment at checkout sends `pos_charge_amount`, the share clearing those lines, applied to the POS lines last (room nights first), so treasury credits the guest receivable instead of booking that revenue again. A folio credit for a return or reversal is capped at what the folio owes and at the sale's room-charged part (the till's folio lines for the order, which a reversal never nets) less earlier credits for the sale; a full void of a room-charged sale credits the folio for the room part too; the rest goes back as the `pos_return_rest` refund. `pos.return.completed` now carries `tax_amount` for every return.
   A room charge sent without a valid `roomId` gets 400 with `{"error": "choose the room to charge", "code": "room_required"}`; the same body can never succeed, so an offline queue marks it failed for good (review M-4).
   `pos.return.completed` carries `tax_amount` on every return, not only room returns, so the treasury backstop reverses output VAT for every tenant's returns, not just hotel ones (review M-6).
@@ -103,7 +120,7 @@ was never part of `discount_total`.
   and the main refund's credit note already carries every returned line), the deterministic id
   `uuid.NewSHA1(return_id, "folio-rest")` and the return's outlet. It is sent only after the main
   refund went through; otherwise the return keeps it as `folio_rest_pending` and the credit-note
-  retry job (`RetryPendingFolioRests`, every 5 minutes, oldest first) sends it once. After 12 failed
+  retry job (`RetryPendingRests`, every 5 minutes, oldest first) sends it once. After 12 failed
   attempts (`folio_rest_attempts`) it stops, marks `folio_rest_failed` and logs the return id so staff
   can settle the rest by hand. `pos.return.completed` then
   carries `ledger_refund_amount` (the refund less the rest), the part booked under the return id,

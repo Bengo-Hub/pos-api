@@ -418,7 +418,7 @@ func TestCompleteReturnFolioRestWaitsForTheMainRefund(t *testing.T) {
 	}
 
 	// While the main refund is still pending (treasury still refusing it) the rest keeps waiting.
-	if n := svc.RetryPendingFolioRests(context.Background()); n != 0 {
+	if n := svc.RetryPendingRests(context.Background()); n != 0 {
 		t.Fatalf("rest sent %d times while the main refund is pending, want 0", n)
 	}
 	rec.mu.Lock()
@@ -428,7 +428,7 @@ func TestCompleteReturnFolioRestWaitsForTheMainRefund(t *testing.T) {
 		t.Fatalf("main refund retry sent %d, want 1", n)
 	}
 	for i := 0; i < 2; i++ {
-		if n := svc.RetryPendingFolioRests(context.Background()); n != map[int]int{0: 1, 1: 0}[i] {
+		if n := svc.RetryPendingRests(context.Background()); n != map[int]int{0: 1, 1: 0}[i] {
 			t.Errorf("retry %d settled %d rests, want %d", i, n, map[int]int{0: 1, 1: 0}[i])
 		}
 	}
@@ -437,7 +437,7 @@ func TestCompleteReturnFolioRestWaitsForTheMainRefund(t *testing.T) {
 		calls[1].ReferenceType != RestRefundReferenceType || calls[1].Amount != 150 || calls[1].RefundChannel != "cash" {
 		t.Fatalf("treasury refunds after retry = %+v, want the main 100 room_folio then one rest of 150 cash", calls)
 	}
-	if calls[1].ReferenceID != restRefundID(done.ID).String() {
+	if calls[1].ReferenceID != folioRest.refundID(done.ID).String() {
 		t.Errorf("rest reference id = %s, want the deterministic one", calls[0].ReferenceID)
 	}
 	if md := client.POSReturn.GetX(context.Background(), done.ID).Metadata; md[MetaFolioRestPending] != nil {
@@ -466,19 +466,19 @@ func TestRetryPendingFolioRestsOldestFirst(t *testing.T) {
 	svc, client, rec := newRefundTestService(t)
 	newer := seedPendingRest(t, client, time.Now().Add(-time.Minute))
 	older := seedPendingRest(t, client, time.Now().Add(-time.Hour))
-	defer func(b int) { folioRestRetryBatch = b }(folioRestRetryBatch)
-	folioRestRetryBatch = 1
+	defer func(b int) { restRetryBatch = b }(restRetryBatch)
+	restRetryBatch = 1
 
-	if n := svc.RetryPendingFolioRests(context.Background()); n != 1 {
+	if n := svc.RetryPendingRests(context.Background()); n != 1 {
 		t.Fatalf("first pass sent %d, want 1", n)
 	}
-	if got := rec.sent(); len(got) != 1 || got[0].ReferenceID != restRefundID(older.ID).String() {
+	if got := rec.sent(); len(got) != 1 || got[0].ReferenceID != folioRest.refundID(older.ID).String() {
 		t.Fatalf("first pass sent %+v, want the older return's rest", got)
 	}
-	if n := svc.RetryPendingFolioRests(context.Background()); n != 1 {
+	if n := svc.RetryPendingRests(context.Background()); n != 1 {
 		t.Fatalf("second pass sent %d, want 1", n)
 	}
-	if got := rec.sent(); len(got) != 2 || got[1].ReferenceID != restRefundID(newer.ID).String() {
+	if got := rec.sent(); len(got) != 2 || got[1].ReferenceID != folioRest.refundID(newer.ID).String() {
 		t.Fatalf("second pass sent %+v, want the newer return's rest", got)
 	}
 }
@@ -493,10 +493,10 @@ func TestRetryPendingFolioRestsStopsAfterTheCap(t *testing.T) {
 	stuck := seedPendingRest(t, client, time.Now().Add(-2*time.Hour))
 	ctx := context.Background()
 
-	for i := 1; i <= maxFolioRestAttempts; i++ {
-		svc.RetryPendingFolioRests(ctx)
+	for i := 1; i <= maxRestAttempts; i++ {
+		svc.RetryPendingRests(ctx)
 		md := client.POSReturn.GetX(ctx, stuck.ID).Metadata
-		if i < maxFolioRestAttempts {
+		if i < maxRestAttempts {
 			if md[MetaFolioRestAttempts] != float64(i) || md[MetaFolioRestPending] != true {
 				t.Fatalf("after attempt %d: attempts %v pending %v", i, md[MetaFolioRestAttempts], md[MetaFolioRestPending])
 			}
@@ -504,7 +504,7 @@ func TestRetryPendingFolioRestsStopsAfterTheCap(t *testing.T) {
 	}
 	md := client.POSReturn.GetX(ctx, stuck.ID).Metadata
 	if _, pending := md[MetaFolioRestPending]; pending || md[MetaFolioRestFailed] != true {
-		t.Fatalf("after %d attempts: pending %v failed %v, want not pending and failed", maxFolioRestAttempts, md[MetaFolioRestPending], md[MetaFolioRestFailed])
+		t.Fatalf("after %d attempts: pending %v failed %v, want not pending and failed", maxRestAttempts, md[MetaFolioRestPending], md[MetaFolioRestFailed])
 	}
 
 	// A newer rest still goes through once treasury accepts rests again; the failed one is left alone.
@@ -512,10 +512,10 @@ func TestRetryPendingFolioRestsStopsAfterTheCap(t *testing.T) {
 	rec.failRefType = ""
 	rec.mu.Unlock()
 	fresh := seedPendingRest(t, client, time.Now())
-	if n := svc.RetryPendingFolioRests(ctx); n != 1 {
+	if n := svc.RetryPendingRests(ctx); n != 1 {
 		t.Fatalf("sent %d, want 1", n)
 	}
-	if got := rec.sent(); len(got) != 1 || got[0].ReferenceID != restRefundID(fresh.ID).String() {
+	if got := rec.sent(); len(got) != 1 || got[0].ReferenceID != folioRest.refundID(fresh.ID).String() {
 		t.Fatalf("sent %+v, want only the fresh rest", got)
 	}
 }

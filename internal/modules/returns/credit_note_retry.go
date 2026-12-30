@@ -34,15 +34,15 @@ func (s *Service) StartCreditNoteRetry(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			// The main refund first: a folio rest waits for it (RetryPendingFolioRests).
+			// The main refund first: a rest refund waits for it (RetryPendingRests).
 			if n := s.RetryPendingRefunds(ctx); n > 0 {
 				s.log.Info("return refunds sent on retry", zap.Int("count", n))
 			}
 			if n := s.RetryPendingCreditNotes(ctx); n > 0 {
 				s.log.Info("return credit notes raised on retry", zap.Int("count", n))
 			}
-			if n := s.RetryPendingFolioRests(ctx); n > 0 {
-				s.log.Info("room folio rest refunds sent on retry", zap.Int("count", n))
+			if n := s.RetryPendingRests(ctx); n > 0 {
+				s.log.Info("rest refunds sent on retry", zap.Int("count", n))
 			}
 		}
 	}

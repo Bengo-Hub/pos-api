@@ -20,6 +20,7 @@ import (
 	entcommissionrecord "github.com/bengobox/pos-service/internal/ent/commissionrecord"
 	entla "github.com/bengobox/pos-service/internal/ent/loyaltyaccount"
 	entloyaltytransaction "github.com/bengobox/pos-service/internal/ent/loyaltytransaction"
+	entposreturn "github.com/bengobox/pos-service/internal/ent/posreturn"
 	"github.com/bengobox/pos-service/internal/modules/customers"
 )
 
@@ -119,7 +120,19 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 		return "", err
 	}
 	defer func() { _ = tx.Rollback() }() // no effect after Commit
+	returned, err := ReturnRedeemedPointsTx(ctx, tx, tenantID, orderID, share, reasonRef)
+	if err != nil || returned == 0 {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("return points: %w", err)
+	}
+	return fmt.Sprintf("%d loyalty pt(s) given back", returned), nil
+}
 
+// ReturnRedeemedPointsTx is ReturnRedeemedPoints inside the caller's transaction, so the points come
+// back only when the rest of the caller's work is saved too. It returns the number of points.
+func ReturnRedeemedPointsTx(ctx context.Context, tx *ent.Tx, tenantID, orderID uuid.UUID, share float64, reasonRef string) (int, error) {
 	redeemed, err := tx.LoyaltyTransaction.Query().
 		Where(
 			entloyaltytransaction.TenantID(tenantID),
@@ -128,7 +141,7 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 		).
 		All(ctx)
 	if err != nil {
-		return "", fmt.Errorf("load redeemed points: %w", err)
+		return 0, fmt.Errorf("load redeemed points: %w", err)
 	}
 	accounts := map[uuid.UUID]bool{}
 	for _, t := range redeemed {
@@ -142,7 +155,7 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 		// merged account is followed to the one that took over its points and transactions.
 		acc, err := customers.LockAccount(ctx, tx, tenantID, accountID, true)
 		if err != nil {
-			return "", fmt.Errorf("load loyalty account: %w", err)
+			return 0, fmt.Errorf("load loyalty account: %w", err)
 		}
 		txns, err := tx.LoyaltyTransaction.Query().
 			Where(
@@ -153,7 +166,7 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 			).
 			All(ctx)
 		if err != nil {
-			return "", fmt.Errorf("load loyalty transactions: %w", err)
+			return 0, fmt.Errorf("load loyalty transactions: %w", err)
 		}
 		open, done := 0, false
 		for _, t := range txns {
@@ -171,7 +184,7 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 		}
 		balance := acc.PointsBalance + back
 		if err := tx.LoyaltyAccount.UpdateOneID(acc.ID).SetPointsBalance(balance).Exec(ctx); err != nil {
-			return "", fmt.Errorf("return points: %w", err)
+			return 0, fmt.Errorf("return points: %w", err)
 		}
 		if err := tx.LoyaltyTransaction.Create().
 			SetTenantID(tenantID).
@@ -182,17 +195,32 @@ func ReturnRedeemedPoints(ctx context.Context, client *ent.Client, tenantID, ord
 			SetBalanceAfter(balance).
 			SetNotes(fmt.Sprintf("%s%d point(s) paid on the sale", notePrefix, back)).
 			Exec(ctx); err != nil {
-			return "", fmt.Errorf("record returned points: %w", err)
+			return 0, fmt.Errorf("record returned points: %w", err)
 		}
 		returned += back
 	}
-	if returned == 0 {
-		return "", nil
+	return returned, nil
+}
+
+// MetaPointsValue is the return metadata key holding the part of a completed return, in money, that
+// was given back as loyalty points.
+const MetaPointsValue = "points_value"
+
+// PointsValueReturned is the part of an order's points payment that its completed returns already
+// gave back, in money.
+func PointsValueReturned(ctx context.Context, client *ent.Client, tenantID, orderID uuid.UUID) (float64, error) {
+	rets, err := client.POSReturn.Query().
+		Where(entposreturn.TenantID(tenantID), entposreturn.OrderID(orderID), entposreturn.StatusEQ(entposreturn.StatusCompleted)).
+		All(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("load the sale's returns: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("return points: %w", err)
+	sum := 0.0
+	for _, r := range rets {
+		v, _ := r.Metadata[MetaPointsValue].(float64)
+		sum += v
 	}
-	return fmt.Sprintf("%d loyalty pt(s) given back", returned), nil
+	return sum, nil
 }
 
 // ReverseCommission voids the still-pending CommissionRecord(s) tied to an order (or, when

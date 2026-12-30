@@ -51,7 +51,8 @@ pos-ui:
 ## Open
 
 - [x] Loyalty points in the books. Decided 2026-12-30: points are a discount. treasury-api books them to 4420 Loyalty Points Discount, which lowers revenue, and VAT stays on the full price. A sale reversal sends the points part as refund channel `loyalty` and gives the customer the points back (`salecorrection.ReturnRedeemedPoints`). Tests: `reversals/points_reversal_test.go`, `reversals/full_void_test.go`. treasury-api ships first, because an older one does not know the channel.
-- [ ] A customer return of a sale paid with points still refunds money unless staff choose another method. Decided 2026-12-30: the part paid with points comes back as points, and only the part paid with money is refunded as money.
+- [x] A customer return of a sale paid with points. Decided 2026-12-30: the part paid with points comes back as points, and only the part paid with money is refunded as money (`returns/points.go`, tests in `points_test.go`). The return page and the exchange message show how much money to hand over. A sale cancelled after a part return counts the points already given back.
+- [ ] A replacement taken in an exchange is paid by exchange credit. When it is returned later, the part that began as points is refunded as money. It needs two visits to happen and no shop takes points yet, so I left it.
 - [x] Unpaid duplicates made before the fix. The ones the shop confirmed are voided, each marked with the sale it repeats.
 - [ ] Part-paid drafts made before the fix. Left open on purpose (2026-12-30) until the shops say what became of each.
 - [ ] An online payment that succeeds on a voided order has no screen. It has never happened, so I built none.
