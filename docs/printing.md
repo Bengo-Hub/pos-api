@@ -99,6 +99,23 @@ Chits print the order time in the outlet's timezone (`printing.OutletLocation`, 
 Africa/Nairobi): `ReceiptData.Location` is applied to every printed timestamp, since the pods run on
 UTC. It is excluded from the JSON `receipt_data` the browser renders in its own zone.
 
+### Choices on a line (2026-12-30)
+
+Every printed line shows the chosen options below the dish, one line for each kind, in this order: cooking style, accompaniment, other choices, extras, what is left out. The note comes last.
+
+```
+1x  Whole Fish
+    Wet fry
+    With: Chips, Kachumbari
+    Extra: Cheese
+    No: Onions
+    * not too salty
+```
+
+- The rule is one function, `linechoices.Lines` (`internal/modules/linechoices`), used by dockets, KDS tickets, bills and receipts. pos-ui has the same rule in `choiceLines` (`src/lib/pos/modifiers.ts`) for the chits it prints itself; both have a test with the same cases.
+- The words come from inventory-api and are kept on the sale line (`metadata.modifiers[].kind` and `line_label`), so a reprint reads as it was sold. A line without a kind prints "Group: Option" as before.
+- On kitchen dockets a long dish name or a long list of choices goes on to the next line. Dish names were cut before.
+
 ### Agent pairing + polling API
 
 - `POST /{tenant}/pos/printing/agents` (JWT, `pos.config.change`) → `{id, key}` — plaintext key

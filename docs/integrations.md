@@ -199,6 +199,8 @@ Content-Type: application/json
 **Retry:** 3 attempts with exponential backoff  
 **Status:** ❌ HTTP call not yet wired in `orders.Service.Complete()` (Sprint 6 — remaining gap)
 
+**Choices on a line (2026-12-30).** The options chosen on a line go to inventory with the dish: on a finished sale (till and online orders), on a void with wastage, and on quantity added to a finished sale. Each one names its inventory option, and inventory works out the amount and the unit. An ingredient the customer left out stays in stock. The snapshot on the line is `metadata.modifiers[]`: `group_id`, `group_name`, `option_id`, `option_name`, `price_adjustment`, `kind`, `line_label`. A dish that is newly added to a finished sale has no choices yet.
+
 ### 1.2b Transaction Reversal (platform-owner data-repair tool, 2026-07-17)
 
 **Trigger:** Platform owner runs a reversal from pos-ui Sync Monitor → "Txn Reversals" tab
