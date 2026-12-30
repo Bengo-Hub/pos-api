@@ -160,6 +160,9 @@ type inventoryProxyModifierOption struct {
 type inventoryProxyModifierGroup struct {
 	ID            string                         `json:"id"`
 	Name          string                         `json:"name"`
+	Kind          string                         `json:"kind"`
+	KindLabel     string                         `json:"kind_label"`
+	LineLabel     string                         `json:"line_label"`
 	IsRequired    bool                           `json:"is_required"`
 	MinSelections int                            `json:"min_selections"`
 	MaxSelections int                            `json:"max_selections"`
@@ -1044,8 +1047,13 @@ type catalogModifierOption struct {
 // catalogModifierGroup is the terminal-facing wire shape for a modifier group — see
 // catalogModifierOption for why this breaks from the file's usual snake_case convention.
 type catalogModifierGroup struct {
-	ID            string                  `json:"id"`
-	Name          string                  `json:"name"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Kind, KindLabel and LineLabel come from inventory-api. The till shows the groups under the
+	// kind and copies Kind and LineLabel onto the line, which is what dockets print from.
+	Kind          string                  `json:"kind,omitempty"`
+	KindLabel     string                  `json:"kindLabel,omitempty"`
+	LineLabel     string                  `json:"lineLabel,omitempty"`
 	IsRequired    bool                    `json:"isRequired"`
 	MinSelections int                     `json:"minSelections"`
 	MaxSelections int                     `json:"maxSelections"`
@@ -1073,6 +1081,9 @@ func toCatalogModifierGroups(groups []inventoryProxyModifierGroup) []catalogModi
 		out = append(out, catalogModifierGroup{
 			ID:            g.ID,
 			Name:          g.Name,
+			Kind:          g.Kind,
+			KindLabel:     g.KindLabel,
+			LineLabel:     g.LineLabel,
 			IsRequired:    g.IsRequired,
 			MinSelections: g.MinSelections,
 			MaxSelections: g.MaxSelections,

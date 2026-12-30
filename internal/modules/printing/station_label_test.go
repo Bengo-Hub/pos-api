@@ -81,11 +81,12 @@ func TestStationTicketDataPrintsModifiersNotesAndOrderType(t *testing.T) {
 	if d.OrderType != "ONLINE PICKUP" || d.Banner != "" {
 		t.Fatalf("type = %q banner = %q", d.OrderType, d.Banner)
 	}
-	if d.Items[0].Notes != "No onions, Extra cheese | well done" || d.Items[0].Quantity != 2 {
-		t.Fatalf("item 0 = %+v", d.Items[0])
+	if got := d.Items[0]; len(got.Choices) != 2 || got.Choices[0] != "No onions" || got.Choices[1] != "Extra cheese" ||
+		got.Notes != "well done" || got.Quantity != 2 {
+		t.Fatalf("item 0 = %+v", got)
 	}
-	if d.Items[1].Notes != "" {
-		t.Fatalf("plain item must have no notes: %+v", d.Items[1])
+	if d.Items[1].Notes != "" || len(d.Items[1].Choices) != 0 {
+		t.Fatalf("plain item must have no choices or notes: %+v", d.Items[1])
 	}
 	// A delta chit keeps the order type and adds its own banner.
 	dd := StationTicketDataWithBanner(order, "Kitchen", nil, "*** ADDITIONAL ITEMS ***", nil)

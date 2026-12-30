@@ -136,8 +136,8 @@ td.r,th.r{text-align:right}
 		if l.TotalPrice == 0 {
 			price, total = "FREE", "FREE"
 		}
-		buf.WriteString(fmt.Sprintf(`<tr><td>%s</td><td class="c">%g</td><td class="r">%s</td><td class="r">%s</td></tr>`,
-			escape(strings.ToUpper(lineName)), l.Quantity, price, total))
+		buf.WriteString(fmt.Sprintf(`<tr><td>%s%s</td><td class="c">%g</td><td class="r">%s</td><td class="r">%s</td></tr>`,
+			escape(strings.ToUpper(lineName)), choicesHTML(l), l.Quantity, price, total))
 	}
 	buf.WriteString(`</table>`)
 

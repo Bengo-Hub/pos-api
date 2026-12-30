@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/pospayment"
 	enttender "github.com/bengobox/pos-service/internal/ent/tender"
 	"github.com/bengobox/pos-service/internal/modules/inventory"
+	"github.com/bengobox/pos-service/internal/modules/linechoices"
 	"github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/payments"
 	"github.com/bengobox/pos-service/internal/modules/treasury"
@@ -206,6 +207,17 @@ func (s *Service) applyInPlaceIncrease(ctx context.Context, tenantID uuid.UUID, 
 		}
 	}
 
+	// The extra units come with the same choices as the line, so their ingredients move too.
+	bumped := make([]*ent.POSOrderLine, 0, len(diff.increased))
+	for _, inc := range diff.increased {
+		bumped = append(bumped, inc.Line)
+	}
+	chosen, err := linechoices.ForStock(ctx, s.client, bumped)
+	if err != nil {
+		s.log.Warn("sale edit: chosen options not loaded, only the dishes are taken from stock",
+			zap.Stringer("order_id", order.ID), zap.Error(err))
+	}
+
 	for _, inc := range diff.increased {
 		deltaTotal := money.Round2(inc.Req.UnitPrice * inc.ByQty)
 		newQty := money.Round2(inc.Line.Quantity + inc.ByQty)
@@ -239,6 +251,7 @@ func (s *Service) applyInPlaceIncrease(ctx context.Context, tenantID uuid.UUID, 
 		if inc.Line.Sku != "" {
 			consumptionItems = append(consumptionItems, inventory.ConsumptionItem{
 				SKU: inc.Line.Sku, Quantity: inc.ByQty, UOM: catalogBySKU[inc.Line.Sku].UOM,
+				Modifiers: linechoices.Consumption(chosen[inc.Line.ID]),
 			})
 			incrementalCost += money.Round2(catalogBySKU[inc.Line.Sku].CostPrice * inc.ByQty)
 		}

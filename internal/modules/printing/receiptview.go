@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/modules/linechoices"
 	"github.com/bengobox/pos-service/internal/modules/saletax"
 )
 
@@ -49,6 +50,8 @@ type ReceiptLine struct {
 	Quantity   float64
 	UnitPrice  float64
 	TotalPrice float64
+	// Choices are the chosen options, one line per kind (see linechoices).
+	Choices []string
 	// When this line was added to the bill (nil for rows predating per-line timestamps). Shown on
 	// the receipt for items added AFTER the order was opened, so a happy-hour deal that hinges on
 	// the add-time (e.g. drinks rung up once the window opened on a tab opened earlier) is auditable.
@@ -516,7 +519,7 @@ func BuildReceiptView(order *ent.POSOrder, lines []*ent.POSOrderLine, outlet *en
 			if !opts.SplitLineIDs[l.ID.String()] {
 				continue
 			}
-			items = append(items, ReceiptLine{SKU: l.Sku, Name: receiptLineName(l), Quantity: l.Quantity, UnitPrice: l.UnitPrice, TotalPrice: l.TotalPrice, AddedAt: l.CreatedAt})
+			items = append(items, ReceiptLine{SKU: l.Sku, Name: receiptLineName(l), Quantity: l.Quantity, UnitPrice: l.UnitPrice, TotalPrice: l.TotalPrice, Choices: linechoices.ForLine(l), AddedAt: l.CreatedAt})
 			splitSubtotal += l.TotalPrice
 		}
 		// A split's items are VAT-inclusive line totals; order-level tax/discount/charges/
@@ -543,7 +546,7 @@ func BuildReceiptView(order *ent.POSOrder, lines []*ent.POSOrderLine, outlet *en
 			if activeQty <= 0 {
 				continue
 			}
-			items = append(items, ReceiptLine{SKU: l.Sku, Name: receiptLineName(l), Quantity: activeQty, UnitPrice: l.UnitPrice, TotalPrice: l.UnitPrice * activeQty, AddedAt: l.CreatedAt})
+			items = append(items, ReceiptLine{SKU: l.Sku, Name: receiptLineName(l), Quantity: activeQty, UnitPrice: l.UnitPrice, TotalPrice: l.UnitPrice * activeQty, Choices: linechoices.ForLine(l), AddedAt: l.CreatedAt})
 		}
 	}
 	var vatSummary []saletax.RateRow

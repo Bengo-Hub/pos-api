@@ -134,7 +134,37 @@ type ReceiptItem struct {
 	Quantity float64
 	Price    float64
 	Total    float64
-	Notes    string
+	// Choices are the chosen options, one printed line per kind ("Wet fry", "With: Chips").
+	Choices []string
+	Notes   string
+}
+
+// indent is what the lines under an item start with.
+const indent = "    "
+
+// wrapText breaks text at spaces so no line is longer than width. A single word longer than the
+// width is broken inside, the way the printer itself would.
+func wrapText(s string, width int) []string {
+	var out []string
+	line := ""
+	for _, word := range strings.Fields(s) {
+		if line != "" && len([]rune(line))+1+len([]rune(word)) > width {
+			out = append(out, line)
+			line = ""
+		}
+		if line != "" {
+			line += " "
+		}
+		line += word
+		for r := []rune(line); len(r) > width; r = []rune(line) {
+			out = append(out, string(r[:width]))
+			line = string(r[width:])
+		}
+	}
+	if line != "" {
+		out = append(out, line)
+	}
+	return out
 }
 
 // BuildReceipt renders an ESC/POS byte buffer for the given receipt type. Section order mirrors
@@ -260,10 +290,16 @@ func BuildReceipt(d ReceiptData) []byte {
 		}
 		prefix := fmt.Sprintf("%-3s ", qty)
 		if d.Type == "kitchen_ticket" || d.Type == "waiter_copy" {
-			// Kitchen/waiter tickets show no prices — the name still gets the full 32-col
-			// budget minus the qty prefix, clamped so a long name wraps cleanly rather than
-			// overflowing past the printer's own line width.
-			writeln(prefix + trimField(item.Name, 32-len(prefix)))
+			// Kitchen/waiter tickets show no prices. A long name goes on to the next line, so the
+			// kitchen always reads all of it ("Chicken Stir Fry, Large").
+			for i, part := range wrapText(item.Name, 32-len(prefix)) {
+				if i > 0 {
+					part = strings.Repeat(" ", len(prefix)) + part
+				} else {
+					part = prefix + part
+				}
+				writeln(part)
+			}
 		} else {
 			total := fmt.Sprintf("%s %.2f", d.Currency, item.Total)
 			// Right-align price in 32-char width. Clamp the NAME (not just the gap) so
@@ -281,6 +317,11 @@ func BuildReceipt(d ReceiptData) []byte {
 			writeln(nameQty + strings.Repeat(" ", gap) + total)
 			// Qty × unit-price sub-line on EVERY item (always visible, not just multi-qty).
 			writeln(fmt.Sprintf("   @ %s %.2f", d.Currency, item.Price))
+		}
+		for _, choice := range item.Choices {
+			for _, part := range wrapText(choice, 32-len(indent)) {
+				writeln(indent + part)
+			}
 		}
 		if item.Notes != "" {
 			writeln(fmt.Sprintf("  * %s", item.Notes))

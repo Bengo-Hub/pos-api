@@ -26,6 +26,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/tender"
 	entuser "github.com/bengobox/pos-service/internal/ent/user"
 	"github.com/bengobox/pos-service/internal/modules/customers"
+	"github.com/bengobox/pos-service/internal/modules/linechoices"
 	"github.com/bengobox/pos-service/internal/modules/notifications"
 	"github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/printing"
@@ -1892,20 +1893,11 @@ func (s *Service) publishSaleFinalized(ctx context.Context, order *ent.POSOrder)
 		s.log.Warn("sale.finalized: failed to load lines", zap.String("order_id", order.ID.String()), zap.Error(err))
 	}
 
-	// Resolve modifier -> inventory modifier-option id once, so the backflush payload
-	// can deduct modifier ingredient stock (previously dropped — modifier ingredients leaked).
-	modifierOptionByID := map[uuid.UUID]*uuid.UUID{}
-	for _, l := range lines {
-		for _, m := range l.Edges.Modifiers {
-			if _, seen := modifierOptionByID[m.ModifierID]; seen {
-				continue
-			}
-			if mod, mErr := s.client.Modifier.Get(ctx, m.ModifierID); mErr == nil {
-				modifierOptionByID[m.ModifierID] = mod.InventoryModifierOptionID
-			} else {
-				modifierOptionByID[m.ModifierID] = nil
-			}
-		}
+	// The options chosen on each line, for the till's and the online store's lines alike, so
+	// inventory can take (or leave) their ingredients.
+	chosen, err := linechoices.ForStock(ctx, s.client, lines)
+	if err != nil {
+		s.log.Warn("sale.finalized: chosen options without their stock", zap.String("order_id", order.ID.String()), zap.Error(err))
 	}
 
 	// Resolve default warehouse from outlet setting for inventory backflush routing.
@@ -2016,20 +2008,22 @@ func (s *Service) publishSaleFinalized(ctx context.Context, order *ent.POSOrder)
 			item["serials"] = []string{*l.SerialNumber}
 		}
 		// Attach modifiers so inventory can backflush their ingredient consumption.
-		if len(l.Edges.Modifiers) > 0 {
-			mods := make([]map[string]any, 0, len(l.Edges.Modifiers))
-			for _, m := range l.Edges.Modifiers {
+		if options := chosen[l.ID]; len(options) > 0 {
+			mods := make([]map[string]any, 0, len(options))
+			for _, o := range options {
 				mod := map[string]any{
-					"modifier_id": m.ModifierID.String(),
-					"name":        m.Name,
+					"name": o.Name,
 					// Deliberately NOT sending a "quantity" here — inventory-api resolves the
 					// authoritative per-selection deduction amount from the option's own
 					// deduction_qty. This field used to send the PARENT line's quantity, which
 					// inventory-api's modifierConsumption then multiplied by the line quantity
 					// AGAIN, double-counting every modifier with a stock-tracked SKU.
 				}
-				if optID := modifierOptionByID[m.ModifierID]; optID != nil {
-					mod["inventory_modifier_option_id"] = optID.String()
+				if o.ModifierID != uuid.Nil {
+					mod["modifier_id"] = o.ModifierID.String()
+				}
+				if o.ID != nil {
+					mod["inventory_modifier_option_id"] = o.ID.String()
 				}
 				mods = append(mods, mod)
 			}

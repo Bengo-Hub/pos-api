@@ -22,6 +22,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/pospayment"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
 	"github.com/bengobox/pos-service/internal/modules/inventory"
+	"github.com/bengobox/pos-service/internal/modules/linechoices"
 	"github.com/bengobox/pos-service/internal/modules/orderchannel"
 	"github.com/bengobox/pos-service/internal/modules/outletpolicy"
 	"github.com/bengobox/pos-service/internal/modules/tableseat"
@@ -100,10 +101,15 @@ func (h *POSOrderHandler) recordVoidWastage(ctx context.Context, tid uuid.UUID, 
 	if h.inventoryClient == nil {
 		return
 	}
-	lines, err := h.client.POSOrderLine.Query().Where(posorderline.OrderID(order.ID)).All(ctx)
+	lines, err := h.client.POSOrderLine.Query().Where(posorderline.OrderID(order.ID)).WithModifiers().All(ctx)
 	if err != nil {
 		h.log.Warn("void wastage: load lines failed", zap.Stringer("order_id", order.ID), zap.Error(err))
 		return
+	}
+	chosen, err := linechoices.ForStock(ctx, h.client, lines)
+	if err != nil {
+		h.log.Warn("void wastage: chosen options not loaded, only the dishes are recorded",
+			zap.Stringer("order_id", order.ID), zap.Error(err))
 	}
 	items := make([]inventory.ConsumptionItem, 0, len(lines))
 	for _, l := range lines {
@@ -114,7 +120,9 @@ func (h *POSOrderHandler) recordVoidWastage(ctx context.Context, tid uuid.UUID, 
 		if l.Sku == "" || qty <= 0 {
 			continue
 		}
-		items = append(items, inventory.ConsumptionItem{SKU: l.Sku, Quantity: qty})
+		items = append(items, inventory.ConsumptionItem{
+			SKU: l.Sku, Quantity: qty, Modifiers: linechoices.Consumption(chosen[l.ID]),
+		})
 	}
 	if len(items) == 0 {
 		return

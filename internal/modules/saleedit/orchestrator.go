@@ -78,7 +78,7 @@ func (s *Service) Edit(ctx context.Context, tenantID uuid.UUID, req EditSaleRequ
 		return nil, fmt.Errorf("this sale has already been fully reversed — there is nothing left to edit")
 	}
 
-	allLines, err := s.client.POSOrderLine.Query().Where(entposorderline.OrderID(order.ID)).All(ctx)
+	allLines, err := s.client.POSOrderLine.Query().Where(entposorderline.OrderID(order.ID)).WithModifiers().All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load lines: %w", err)
 	}

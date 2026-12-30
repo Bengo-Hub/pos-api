@@ -187,8 +187,8 @@ body.is-copy>*:not(.copy-roll){position:relative;z-index:1}
 			if l.TotalPrice == 0 {
 				price, total = "FREE", "FREE"
 			}
-			buf.WriteString(fmt.Sprintf(`<tr><td>%s</td><td class="c">%g</td><td class="r">%s</td><td class="r">%s</td></tr>`,
-				escape(l.Name), l.Quantity, price, total))
+			buf.WriteString(fmt.Sprintf(`<tr><td>%s%s</td><td class="c">%g</td><td class="r">%s</td><td class="r">%s</td></tr>`,
+				escape(l.Name), choicesHTML(l), l.Quantity, price, total))
 		}
 		buf.WriteString(`</table>`)
 	} else {
@@ -199,7 +199,7 @@ body.is-copy>*:not(.copy-roll){position:relative;z-index:1}
 			if l.TotalPrice == 0 {
 				amt = "FREE"
 			}
-			buf.WriteString(fmt.Sprintf(`<div class="line"><span>%s</span><span>%s</span></div>`, escape(l.Name), amt))
+			buf.WriteString(fmt.Sprintf(`<div class="line"><span>%s</span><span>%s</span></div>%s`, escape(l.Name), amt, choicesHTML(l)))
 			// Qty × unit-price sub-line on EVERY item (always visible, not just multi-qty) so a
 			// customer can always see how many of an item they were charged for.
 			buf.WriteString(fmt.Sprintf(`<div class="line-sub">%g &times; %s</div>`, l.Quantity, amount(l.UnitPrice)))

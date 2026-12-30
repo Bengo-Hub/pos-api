@@ -23,6 +23,8 @@ type Line struct {
 	Quantity   float64 `json:"quantity"`
 	UnitPrice  float64 `json:"unit_price"`
 	TotalPrice float64 `json:"total_price"`
+	// Choices are the chosen options under the item, one line per kind ("Wet fry", "With: Chips").
+	Choices []string `json:"choices,omitempty"`
 }
 
 // PaymentMethods carries the "HOW TO PAY" payment display info shown at the bottom of receipts.

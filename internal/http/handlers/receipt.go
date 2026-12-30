@@ -249,7 +249,7 @@ func (h *ReceiptHandler) resolveServedBy(ctx context.Context, tid, userID uuid.U
 func newReceiptResponse(v printing.ReceiptView, layout string) receiptResponse {
 	lines := make([]layouts.Line, 0, len(v.Lines))
 	for _, l := range v.Lines {
-		lines = append(lines, layouts.Line{SKU: l.SKU, Name: l.Name, Quantity: l.Quantity, UnitPrice: l.UnitPrice, TotalPrice: l.TotalPrice})
+		lines = append(lines, layouts.Line{SKU: l.SKU, Name: l.Name, Quantity: l.Quantity, UnitPrice: l.UnitPrice, TotalPrice: l.TotalPrice, Choices: l.Choices})
 	}
 	var pm *layouts.PaymentMethods
 	if v.PaymentMethods.HasAny() {

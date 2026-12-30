@@ -1,0 +1,53 @@
+name: test
+
+# Vet and test every branch before it reaches main, with the database-backed tests. The deployment
+# has its own workflow and does not wait for this one.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      # Throwaway CI database under the address the tests look for; each test makes its own schema.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Format of the files changed against main
+        if: ${{ !cancelled() }}
+        run: |
+          git fetch -q --depth=1 origin main
+          files=$(git diff --name-only --diff-filter=AM FETCH_HEAD -- '*.go' ':!internal/ent')
+          if [ -n "$files" ]; then gofmt -d $files; test -z "$(gofmt -l $files)"; fi
+      - name: Vet
+        if: ${{ !cancelled() }}
+        run: go vet ./...
+      - name: Test
+        if: ${{ !cancelled() }}
+        run: go test ./... -count=1 -timeout 30m

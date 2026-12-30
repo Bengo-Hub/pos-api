@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-pdf/fpdf"
+
 	"github.com/bengobox/pos-service/internal/modules/saletax"
 )
 
@@ -113,6 +115,24 @@ func paymentMethodLabel(rec Receipt) string {
 		return fmt.Sprintf("%s (%s)", m, shortDate(*rec.PaymentDate, rec.Timezone))
 	}
 	return m
+}
+
+// choicesHTML writes a line's chosen options under its name, one line per kind.
+func choicesHTML(l Line) string {
+	var b strings.Builder
+	for _, c := range l.Choices {
+		b.WriteString(`<div style="font-size:.9em;font-weight:normal;padding-left:8px">` + escape(c) + `</div>`)
+	}
+	return b.String()
+}
+
+// choicesPDF writes a line's chosen options below its row, one line per kind. border is the
+// table's border, or empty outside a table.
+func choicesPDF(pdf *fpdf.Fpdf, l Line, width, height float64, border string) {
+	if len(l.Choices) == 0 {
+		return
+	}
+	pdf.MultiCell(width, height, "   "+strings.Join(l.Choices, "\n   "), border, "L", false)
 }
 
 // truncate clamps a string to n bytes with an ellipsis (PDF cell overflow guard).

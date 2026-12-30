@@ -144,6 +144,7 @@ func renderA4PDF(rec Receipt, brand Brand) ([]byte, error) {
 		pdf.CellFormat(qtyW, 7, fmt.Sprintf("%g", l.Quantity), "1", 0, "C", false, 0, "")
 		pdf.CellFormat(priceW, 7, price, "1", 0, "R", false, 0, "")
 		pdf.CellFormat(subW, 7, total, "1", 1, "R", false, 0, "")
+		choicesPDF(pdf, l, contentW, 5, "1")
 	}
 	pdf.Ln(2)
 

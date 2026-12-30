@@ -211,6 +211,7 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 			pdf.CellFormat(qtyW, 5, fmt.Sprintf("%g", l.Quantity), "1", 0, "C", false, 0, "")
 			pdf.CellFormat(priceW, 5, price, "1", 0, "R", false, 0, "")
 			pdf.CellFormat(totW, 5, total, "1", 1, "R", false, 0, "")
+			choicesPDF(pdf, l, contentW, 4, "1")
 		}
 		pdf.Ln(1)
 	} else {
@@ -233,6 +234,7 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 			pdf.CellFormat(contentW*0.3, 4, total, "", 1, "R", false, 0, "")
 			// Qty × unit-price sub-line on EVERY item (always visible, not just multi-qty).
 			pdf.SetFont(font, "", 7.5)
+			choicesPDF(pdf, l, contentW, 3.5, "")
 			pdf.CellFormat(contentW, 3.5, fmt.Sprintf("  %g x %s", l.Quantity, amount(l.UnitPrice)), "", 1, "L", false, 0, "")
 		}
 		hr()

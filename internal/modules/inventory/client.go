@@ -45,6 +45,15 @@ type ConsumptionItem struct {
 	// item's stock unit, inventory-api converts before deducting (e.g. a 30ml pour of a bottle
 	// stocked in pieces). Empty = already in stock units (legacy behavior, unchanged).
 	UOM string `json:"uom,omitempty"`
+	// Modifiers are the options chosen on the line (linechoices.ForStock), so their ingredients
+	// move together with the dish.
+	Modifiers []ConsumptionModifier `json:"modifiers,omitempty"`
+}
+
+// ConsumptionModifier names one chosen option. inventory-api knows what the option takes for each
+// unit sold, so no quantity is sent.
+type ConsumptionModifier struct {
+	InventoryModifierOptionID string `json:"inventory_modifier_option_id"`
 }
 
 // ConsumptionRequest is the body for POST /v1/{tenant}/inventory/consumption.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/bengobox/pos-service/internal/ent"
+	"github.com/bengobox/pos-service/internal/modules/linechoices"
 	"github.com/bengobox/pos-service/internal/modules/orderchannel"
 	"github.com/bengobox/pos-service/internal/modules/saletax"
 )
@@ -94,7 +95,11 @@ func StationTicketData(order *ent.POSOrder, stationLabel string, items []map[str
 		if qty == 0 {
 			qty = 1
 		}
-		ri = append(ri, ReceiptItem{Name: name, Quantity: qty, Notes: stationItemNotes(it)})
+		notes, _ := it["notes"].(string)
+		ri = append(ri, ReceiptItem{
+			Name: name, Quantity: qty,
+			Choices: linechoices.FromTicketItem(it), Notes: strings.TrimSpace(notes),
+		})
 	}
 
 	tableRef := ""
@@ -152,32 +157,6 @@ func StationOrderLabel(order *ent.POSOrder) (string, []string) {
 	return strings.ToUpper(channel.Label()), details
 }
 
-// stationItemNotes flattens a station item's modifiers and notes into the single "*" line the
-// kitchen chit prints under the item ("Oat milk, Extra shot | no sugar").
-func stationItemNotes(it map[string]any) string {
-	parts := []string{}
-	switch mods := it["modifiers"].(type) {
-	case []string:
-		if len(mods) > 0 {
-			parts = append(parts, strings.Join(mods, ", "))
-		}
-	case []any:
-		labels := make([]string, 0, len(mods))
-		for _, m := range mods {
-			if s, ok := m.(string); ok && s != "" {
-				labels = append(labels, s)
-			}
-		}
-		if len(labels) > 0 {
-			parts = append(parts, strings.Join(labels, ", "))
-		}
-	}
-	if n, _ := it["notes"].(string); strings.TrimSpace(n) != "" {
-		parts = append(parts, strings.TrimSpace(n))
-	}
-	return strings.Join(parts, " | ")
-}
-
 // StationTicketDataWithBanner is StationTicketData plus an attention banner (e.g.
 // "*** ADDITIONAL ITEMS ***") for delta chits, items added to an already-fired order, so the
 // station never re-prepares the whole bill. The order-type line still prints above it.
@@ -199,7 +178,7 @@ func receiptDataFromView(v ReceiptView, loc *time.Location) ReceiptData {
 	}
 	items := make([]ReceiptItem, 0, len(v.Lines))
 	for _, l := range v.Lines {
-		it := ReceiptItem{Name: l.Name, Quantity: l.Quantity, Price: l.UnitPrice, Total: l.TotalPrice}
+		it := ReceiptItem{Name: l.Name, Quantity: l.Quantity, Price: l.UnitPrice, Total: l.TotalPrice, Choices: l.Choices}
 		// Show the add-time for lines rung up meaningfully after the bill was opened (add-to-bill),
 		// so a happy-hour deal that depends on WHEN an item was added is auditable on the printout.
 		// Same-shot lines (added at order-open) carry no note, keeping simple receipts clean.
