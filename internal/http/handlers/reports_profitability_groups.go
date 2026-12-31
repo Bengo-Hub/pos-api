@@ -110,6 +110,7 @@ func computeProfitabilityGroups(ctx context.Context, db *ent.Client, log *zap.Lo
 	if groupBy == "outlet" || groupBy == "staff" || groupBy == "day" || groupBy == "customer" {
 		groups := make(map[string]*groupAggT)
 		var staffIDs, outletKeys []uuid.UUID
+		loc := tenantLocation(ctx, db, tid)
 		for _, o := range orders {
 			var key string
 			switch groupBy {
@@ -120,7 +121,7 @@ func computeProfitabilityGroups(ctx context.Context, db *ent.Client, log *zap.Lo
 				key = o.UserID.String()
 				staffIDs = append(staffIDs, o.UserID)
 			case "day":
-				key = ordersmod.EffectiveOrderDate(o).UTC().Format("2006-01-02")
+				key = ordersmod.EffectiveOrderDate(o).In(loc).Format("2006-01-02")
 			case "customer":
 				// Walk-ins (no phone captured) bucket under "Unknown" — POS orders have no direct
 				// customer FK, only the phone/name captured at sale time.

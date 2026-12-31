@@ -99,7 +99,8 @@ func (h *HotelHandler) GenerateMealCards(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	baseDay := time.Date(event.StartAt.Year(), event.StartAt.Month(), event.StartAt.Day(), 0, 0, 0, 0, event.StartAt.Location())
+	// A card is valid from midnight to midnight on the tenant's clock.
+	baseDay := startOfDayIn(event.StartAt, tenantLocation(r.Context(), h.client, tid))
 
 	tx, err := h.client.Tx(r.Context())
 	if err != nil {

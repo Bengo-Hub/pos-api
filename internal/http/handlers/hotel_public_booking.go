@@ -166,7 +166,7 @@ func (h *HotelHandler) PublicRoomAvailability(w http.ResponseWriter, r *http.Req
 		jsonError(w, "departure_date must be after arrival_date", http.StatusBadRequest)
 		return
 	}
-	if arrival.Before(time.Now().Truncate(24 * time.Hour)) {
+	if arrival.Before(calendarDateIn(time.Now(), tenantLocation(r.Context(), h.client, tid))) {
 		jsonError(w, "arrival_date must not be in the past", http.StatusBadRequest)
 		return
 	}
@@ -293,7 +293,7 @@ func (h *HotelHandler) CreatePublicRoomBooking(w http.ResponseWriter, r *http.Re
 		jsonError(w, "departure_date must be after arrival_date", http.StatusBadRequest)
 		return
 	}
-	if arrival.Before(time.Now().Truncate(24 * time.Hour)) {
+	if arrival.Before(calendarDateIn(time.Now(), tenantLocation(r.Context(), h.client, tid))) {
 		jsonError(w, "arrival_date must not be in the past", http.StatusBadRequest)
 		return
 	}

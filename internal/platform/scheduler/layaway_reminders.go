@@ -13,6 +13,7 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/loyaltyaccount"
 	"github.com/bengobox/pos-service/internal/modules/customers"
 	"github.com/bengobox/pos-service/internal/platform/events"
+	"github.com/bengobox/pos-service/internal/shared/tenanttime"
 )
 
 // LayawayReminderScheduler fires pos.layaway.payment_due for each active plan
@@ -47,9 +48,10 @@ func (s *LayawayReminderScheduler) run(ctx context.Context) {
 	if !sharedcache.ClaimPeriod(ctx, "pos:layaway-reminders", 24*time.Hour) {
 		return
 	}
-	now := time.Now()
+	// One sweep covers every tenant, so tomorrow is the platform's day rather than each tenant's.
+	now := time.Now().In(tenanttime.Load(tenanttime.Default))
 	tomorrowStart := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-	tomorrowEnd := tomorrowStart.Add(24 * time.Hour)
+	tomorrowEnd := tomorrowStart.AddDate(0, 0, 1)
 
 	plans, err := s.db.LayawayPlan.Query().
 		Where(
@@ -84,7 +86,7 @@ func (s *LayawayReminderScheduler) run(ctx context.Context) {
 func layawayPaymentDuePayload(plan *ent.LayawayPlan, crmContactID *uuid.UUID) map[string]any {
 	dueDate := ""
 	if plan.DueDate != nil {
-		dueDate = plan.DueDate.Format("2006-01-02")
+		dueDate = plan.DueDate.In(tenanttime.Load(tenanttime.Default)).Format("2006-01-02")
 	}
 	return events.WithRecipient(map[string]any{
 		"layaway_plan_id": plan.ID.String(),

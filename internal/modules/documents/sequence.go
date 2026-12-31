@@ -15,6 +15,7 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	entdocseq "github.com/bengobox/pos-service/internal/ent/documentsequence"
+	"github.com/bengobox/pos-service/internal/shared/tenanttime"
 )
 
 // Doc type constants — must match DocumentSequence.doc_type values. There is deliberately no
@@ -105,7 +106,7 @@ func (s *SequenceService) GenerateNumber(ctx context.Context, tenantID uuid.UUID
 			lastErr = fmt.Errorf("sequence CAS contention")
 			continue
 		}
-		return formatNumber(row, old+1, time.Now()), nil
+		return s.numberFor(ctx, row, old+1), nil
 	}
 	return "", fmt.Errorf("generate document number after retries: %w", lastErr)
 }
@@ -129,12 +130,22 @@ var configuredDocTypes = []string{
 	DocTypePatient, DocTypeVisit,
 }
 
-func toSeqDTO(row *ent.DocumentSequence) SeqConfigDTO {
+func (s *SequenceService) toSeqDTO(ctx context.Context, row *ent.DocumentSequence) SeqConfigDTO {
 	return SeqConfigDTO{
 		DocType: row.DocType, Prefix: row.Prefix, Separator: row.Separator,
 		DateFormat: row.DateFormat, Padding: row.Padding, ResetFreq: row.ResetFreq,
-		CurrentVal: row.CurrentVal, NextNumber: formatNumber(row, row.CurrentVal+1, time.Now()),
+		CurrentVal: row.CurrentVal, NextNumber: s.numberFor(ctx, row, row.CurrentVal+1),
 	}
+}
+
+// numberFor formats val with the date on the tenant's clock. The zone is only looked up for a
+// format that prints a date.
+func (s *SequenceService) numberFor(ctx context.Context, row *ent.DocumentSequence, val int64) string {
+	now := time.Now()
+	if row.DateFormat != "" {
+		now = now.In(tenanttime.Location(ctx, s.ent, row.TenantID))
+	}
+	return formatNumber(row, val, now)
 }
 
 // ListConfigs returns the configuration (auto-seeding defaults) for every POS doc type.
@@ -145,7 +156,7 @@ func (s *SequenceService) ListConfigs(ctx context.Context, tenantID uuid.UUID) (
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, toSeqDTO(row))
+		out = append(out, s.toSeqDTO(ctx, row))
 	}
 	return out, nil
 }
@@ -156,7 +167,7 @@ func (s *SequenceService) PreviewNext(ctx context.Context, tenantID uuid.UUID, d
 	if err != nil {
 		return "", err
 	}
-	return formatNumber(row, row.CurrentVal+1, time.Now()), nil
+	return s.numberFor(ctx, row, row.CurrentVal+1), nil
 }
 
 // UpdateConfig updates the format fields (never the counter) for a doc type's sequence.
@@ -183,7 +194,7 @@ func (s *SequenceService) UpdateConfig(ctx context.Context, tenantID uuid.UUID, 
 	if err != nil {
 		return SeqConfigDTO{}, err
 	}
-	return toSeqDTO(updated), nil
+	return s.toSeqDTO(ctx, updated), nil
 }
 
 func (s *SequenceService) getOrCreate(ctx context.Context, tenantID uuid.UUID, docType string) (*ent.DocumentSequence, error) {

@@ -893,10 +893,11 @@ func parseDateParam(v string, endOfDay bool, loc *time.Location) *time.Time {
 			return &t
 		}
 	}
-	if t, err := time.ParseInLocation("2006-01-02", v, loc); err == nil {
-		if endOfDay {
-			t = t.Add(24*time.Hour - time.Nanosecond)
-		}
+	parseDay := parseDayStartIn
+	if endOfDay {
+		parseDay = parseDayEndIn
+	}
+	if t, err := parseDay(v, loc); err == nil {
 		return &t
 	}
 	return nil

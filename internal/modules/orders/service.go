@@ -24,7 +24,6 @@ import (
 	entoverride "github.com/bengobox/pos-service/internal/ent/poscatalogoverride"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/posorderline"
-	enttenant "github.com/bengobox/pos-service/internal/ent/tenant"
 	"github.com/bengobox/pos-service/internal/modules/documents"
 	kdsmod "github.com/bengobox/pos-service/internal/modules/kds"
 	"github.com/bengobox/pos-service/internal/modules/kdsroute"
@@ -33,6 +32,7 @@ import (
 	"github.com/bengobox/pos-service/internal/modules/printing"
 	"github.com/bengobox/pos-service/internal/modules/tableseat"
 	"github.com/bengobox/pos-service/internal/platform/events"
+	"github.com/bengobox/pos-service/internal/shared/tenanttime"
 	"github.com/bengobox/pos-service/internal/shorttoken"
 )
 
@@ -2458,23 +2458,9 @@ type MoveOrderDateResult struct {
 // typos (e.g. a wrong year) that would silently corrupt historical reports.
 const maxMoveDateBackDays = 366
 
-// tenantLocation resolves the tenant's IANA timezone (projected from auth-api into
-// the local tenants table, default Africa/Nairobi) to a *time.Location. Falls back
-// through Africa/Nairobi to UTC so date math never fails on a bad/missing zone.
+// tenantLocation resolves the tenant's timezone, see tenanttime.Location.
 func (s *Service) tenantLocation(ctx context.Context, tenantID uuid.UUID) *time.Location {
-	tz := "Africa/Nairobi"
-	if t, err := s.client.Tenant.Query().Where(enttenant.ID(tenantID)).Only(ctx); err == nil && t != nil {
-		if strings.TrimSpace(t.Timezone) != "" {
-			tz = t.Timezone
-		}
-	}
-	if loc, err := time.LoadLocation(tz); err == nil {
-		return loc
-	}
-	if loc, err := time.LoadLocation("Africa/Nairobi"); err == nil {
-		return loc
-	}
-	return time.UTC
+	return tenanttime.Location(ctx, s.client, tenantID)
 }
 
 // parseAndValidateEffectiveDate parses a "YYYY-MM-DD" calendar day in the given tenant

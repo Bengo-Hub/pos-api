@@ -365,7 +365,7 @@ func (h *ReturnHandler) ListReturns(w http.ResponseWriter, r *http.Request) {
 			baseQ = baseQ.Where(posreturn.OrderID(orderUID))
 		}
 	}
-	if from, to, ok := parseCreatedAtRange(r); ok {
+	if from, to, ok := parseCreatedAtRange(r, h.client); ok {
 		baseQ = baseQ.Where(posreturn.CreatedAtGTE(from), posreturn.CreatedAtLTE(to))
 	}
 	// q: search by return number, or by the original sale's invoice number or customer name or
@@ -526,19 +526,9 @@ func (h *ReturnHandler) ResyncRestock(w http.ResponseWriter, r *http.Request) {
 		}
 		req.ReturnIDs = append(req.ReturnIDs, id)
 	}
-	if input.From != "" {
-		if t, derr := parseFlexibleDate(input.From); derr == nil {
-			req.From = &t
-		}
-	}
-	if input.To != "" {
-		if t, derr := parseFlexibleDate(input.To); derr == nil {
-			if len(input.To) == len("2006-01-02") {
-				t = t.Add(24*time.Hour - time.Nanosecond) // a bare date includes the whole day
-			}
-			req.To = &t
-		}
-	}
+	loc := tenantLocation(r.Context(), h.client, tid)
+	req.From = parseDateParam(input.From, false, loc)
+	req.To = parseDateParam(input.To, true, loc)
 
 	res, err := h.svc.ResyncRestock(r.Context(), tid, req)
 	if err != nil {

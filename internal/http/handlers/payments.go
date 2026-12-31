@@ -169,9 +169,8 @@ func (h *PaymentHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Requ
 	if raw := strings.TrimSpace(input.PaymentDueDate); raw != "" {
 		if t, perr := time.Parse(time.RFC3339, raw); perr == nil {
 			dueDate = &t
-		} else if t, perr := time.Parse("2006-01-02", raw); perr == nil {
+		} else if eod, perr := parseDayEndIn(raw, tenantLocation(r.Context(), h.client, tid)); perr == nil {
 			// End of the local business day, so a sale isn't "overdue" on its due date's morning.
-			eod := t.Add(23*time.Hour + 59*time.Minute)
 			dueDate = &eod
 		} else {
 			jsonError(w, "invalid paymentDueDate — use YYYY-MM-DD", http.StatusBadRequest)
@@ -531,7 +530,7 @@ func (h *PaymentHandler) CreateQuotationFromCart(w http.ResponseWriter, r *http.
 			crmContactID = h.paymentSvc.ResolveCrmContactID(r.Context(), tid, input.CustomerPhone)
 		}
 	}
-	now := time.Now()
+	now := time.Now().In(requestTenantLocation(r, h.client))
 	var outletID uuid.UUID
 	if s := httpware.GetOutletID(r.Context()); s != "" {
 		outletID, _ = uuid.Parse(s)

@@ -81,7 +81,7 @@ func (h *ReportsHandler) targetProgress(ctx context.Context, summary map[string]
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	// The window's end is exclusive, so midnight still belongs to the day before.
-	target, err := h.targets.SalesTarget(ctx, tenant.Slug, outlet, from.Format(time.DateOnly), to.Add(-time.Second).Format(time.DateOnly))
+	target, err := h.targets.SalesTarget(ctx, tenant.Slug, outlet, from.Format(time.DateOnly), to.Add(-time.Microsecond).Format(time.DateOnly))
 	if err != nil {
 		h.log.Warn("summary: sales target not shown", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		return
@@ -151,14 +151,31 @@ func growthPct(cur, prev float64) *float64 {
 	return &pct
 }
 
+// summaryWindows reads the two periods the summary compares. Without from and to that is today so
+// far against the whole of yesterday. With a range it is that range against compare_from and
+// compare_to when given, and otherwise against the days just before it, as many as the range has.
+// The dashboard names the comparison itself because calendar months differ in length: 1 to 31
+// December is compared with 1 to 30 November, not with 31 October to 30 November.
+func summaryWindows(r *http.Request, loc *time.Location, now time.Time) (curFrom, curTo, prevFrom, prevTo time.Time) {
+	today := startOfDayIn(now, loc)
+	if q := r.URL.Query(); q.Get("from") == "" && q.Get("to") == "" {
+		return today, now, today.AddDate(0, 0, -1), today
+	}
+	curFrom, curTo = queryRange(r, "from", "to", loc, today, now)
+	if !curTo.After(curFrom) {
+		curTo = curFrom.AddDate(0, 0, 1).Add(-time.Microsecond)
+	}
+	prevTo = curFrom.Add(-time.Microsecond)
+	prevFrom = prevTo.Add(-curTo.Sub(curFrom))
+	prevFrom, prevTo = queryRange(r, "compare_from", "compare_to", loc, prevFrom, prevTo)
+	return curFrom, curTo, prevFrom, prevTo
+}
+
 // GetSummary handles GET /{tenantID}/pos/reports/summary
 // Returns a KPI snapshot for the given window: total revenue, order count, avg ticket, active
-// shifts, and growth vs. the immediately preceding period of equal length.
-// Query params: from, to (RFC3339 or YYYY-MM-DD) — optional. Omitting both preserves the
-// original "today vs. yesterday" behavior every existing caller (dashboard KPI cards, the
-// cashier overview tab) already relies on. Passing an explicit range (the dashboard's new
-// day/week/month/… filter) compares that range against an equal-length window immediately
-// before it instead.
+// shifts, and growth vs. the period summaryWindows compares it with.
+// Query params, all optional, RFC3339 or YYYY-MM-DD in the tenant's timezone: from, to,
+// compare_from, compare_to.
 func (h *ReportsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	tid, err := parseTenantUUID(r)
 	if err != nil {
@@ -170,35 +187,9 @@ func (h *ReportsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().In(loc)
 	todayStart := startOfDayIn(now, loc)
 
-	curFrom, curTo := todayStart, now
-	var prevFrom, prevTo time.Time
-	fromParam, toParam := r.URL.Query().Get("from"), r.URL.Query().Get("to")
-	if fromParam == "" && toParam == "" {
-		// Default: today-so-far vs. the whole of yesterday — unchanged from before this
-		// endpoint accepted a range.
-		prevFrom, prevTo = todayStart.AddDate(0, 0, -1), todayStart
-	} else {
-		if fromParam != "" {
-			if t, perr := time.Parse(time.RFC3339, fromParam); perr == nil {
-				curFrom = t
-			} else if t, perr := parseDayStartIn(fromParam, loc); perr == nil {
-				curFrom = t
-			}
-		}
-		if toParam != "" {
-			if t, perr := time.Parse(time.RFC3339, toParam); perr == nil {
-				curTo = t
-			} else if t, perr := parseDayStartIn(toParam, loc); perr == nil {
-				curTo = t.Add(24*time.Hour - time.Second)
-			}
-		}
-		if !curTo.After(curFrom) {
-			curTo = curFrom.Add(24 * time.Hour)
-		}
-		// Comparison window: the equal-length period immediately preceding the selected range.
-		dur := curTo.Sub(curFrom)
-		prevFrom, prevTo = curFrom.Add(-dur), curFrom
-	}
+	query := r.URL.Query()
+	fromParam, toParam := query.Get("from"), query.Get("to")
+	curFrom, curTo, prevFrom, prevTo := summaryWindows(r, loc, now)
 
 	var outletFilters []predicate.POSOrder
 	outletKey := "all"
@@ -230,7 +221,7 @@ func (h *ReportsHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 			ownKey = claims.Subject
 		}
 	}
-	window := fromParam + "|" + toParam
+	window := strings.Join([]string{fromParam, toParam, query.Get("compare_from"), query.Get("compare_to")}, "|")
 	if fromParam == "" && toParam == "" {
 		window = "today:" + todayStart.Format("2006-01-02")
 	}
@@ -516,7 +507,8 @@ func (h *ReportsHandler) DailyBreakdown(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	from, to := parseDateRange(r, requestTenantLocation(r, h.db))
+	loc := requestTenantLocation(r, h.db)
+	from, to := parseDateRange(r, loc)
 
 	preds := []predicate.POSOrder{
 		posorder.TenantID(tid),
@@ -546,7 +538,7 @@ func (h *ReportsHandler) DailyBreakdown(w http.ResponseWriter, r *http.Request) 
 	}
 	buckets := make(map[string]*dayBucket)
 	for _, o := range orders {
-		key := granularityBucketStart(ordersmod.EffectiveOrderDate(o).UTC(), gran).Format("2006-01-02")
+		key := granularityBucketStart(ordersmod.EffectiveOrderDate(o).In(loc), gran).Format("2006-01-02")
 		if _, ok := buckets[key]; !ok {
 			buckets[key] = &dayBucket{}
 		}
@@ -562,9 +554,8 @@ func (h *ReportsHandler) DailyBreakdown(w http.ResponseWriter, r *http.Request) 
 	}
 	var rows []dayRow
 	// Walk the range one bucket at a time so gaps render as zero-revenue points.
-	cur := granularityBucketStart(from.UTC(), gran)
-	end := to.UTC()
-	for !cur.After(end) {
+	cur := granularityBucketStart(from.In(loc), gran)
+	for !cur.After(to) {
 		key := cur.Format("2006-01-02")
 		b := buckets[key]
 		row := dayRow{Date: key, Granularity: gran}
@@ -735,7 +726,7 @@ func (h *ReportsHandler) S2SSalesBySKU(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "invalid tenant", http.StatusBadRequest)
 		return
 	}
-	from, to := parseDateRange(r, requestTenantLocation(r, h.db))
+	from, to := parseDateRange(r, tenantLocation(r.Context(), h.db, tid))
 
 	rows, err := h.salesBySKU(r.Context(), []predicate.POSOrder{
 		posorder.TenantID(tid),
@@ -868,7 +859,8 @@ func (h *ReportsHandler) ExportDailyReport(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	from, to := parseDateRange(r, requestTenantLocation(r, h.db))
+	loc := requestTenantLocation(r, h.db)
+	from, to := parseDateRange(r, loc)
 
 	orders, err := h.db.POSOrder.Query().
 		Where(
@@ -912,7 +904,7 @@ func (h *ReportsHandler) ExportDailyReport(w http.ResponseWriter, r *http.Reques
 		// created_at — otherwise a backdated sale (admin/manager "Sale date" at entry, or a
 		// MoveOrderDate correction) exports under the day it was keyed in instead of the day it
 		// actually happened, disagreeing with every other report this same helper feeds.
-		day := ordersmod.EffectiveOrderDate(o).UTC().Format("2006-01-02")
+		day := ordersmod.EffectiveOrderDate(o).In(loc).Format("2006-01-02")
 		if _, ok := buckets[day]; !ok {
 			buckets[day] = &dayRow{Date: day}
 		}
@@ -929,9 +921,9 @@ func (h *ReportsHandler) ExportDailyReport(w http.ResponseWriter, r *http.Reques
 
 	// Build rows in date order
 	var rows []*dayRow
-	cur := from
+	cur := startOfDayIn(from, loc)
 	for !cur.After(to) {
-		day := cur.UTC().Format("2006-01-02")
+		day := cur.Format("2006-01-02")
 		if b, ok := buckets[day]; ok {
 			rows = append(rows, b)
 		} else {
@@ -1479,30 +1471,13 @@ func (h *ReportsHandler) ReturnsSummary(w http.ResponseWriter, r *http.Request) 
 // parseDateRange reads the ?from=/?to= window, interpreting date-only values
 // (YYYY-MM-DD) in the tenant's timezone (loc) rather than UTC so day boundaries
 // line up with the tenant's wall clock. RFC3339 values carry their own offset and
-// are honored verbatim. The default 30-day window is anchored on "now" in loc.
+// are honored verbatim. Without dates a report covers this calendar month so far.
 func parseDateRange(r *http.Request, loc *time.Location) (from, to time.Time) {
 	if loc == nil {
-		loc = time.UTC
+		loc = loadLocation(defaultTenantTZ)
 	}
 	now := time.Now().In(loc)
-	from = now.AddDate(0, 0, -30)
-	to = now
-
-	if s := r.URL.Query().Get("from"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			from = t
-		} else if t, err := parseDayStartIn(s, loc); err == nil {
-			from = t
-		}
-	}
-	if s := r.URL.Query().Get("to"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			to = t
-		} else if t, err := parseDayStartIn(s, loc); err == nil {
-			to = t.Add(24*time.Hour - time.Second)
-		}
-	}
-	return
+	return queryRange(r, "from", "to", loc, startOfMonthIn(now, loc), now)
 }
 
 // parseOutletFilter resolves the outlet an analytics report is scoped to through the shared rule

@@ -66,8 +66,12 @@ func (h *DailyClosingHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	now := time.Now().UTC()
-	businessDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	// The day is the tenant's calendar day, midnight to midnight on its own clock. The closing keeps
+	// that date as UTC midnight, the way the column is defined.
+	now, loc := time.Now(), tenantLocation(ctx, h.client, tid)
+	startOfDay := startOfDayIn(now, loc)
+	endOfDay := startOfDay.AddDate(0, 0, 1)
+	businessDate := calendarDateIn(now, loc)
 
 	// Check if a closing already exists for today.
 	existing, err := h.client.DailyClosing.Query().
@@ -103,16 +107,13 @@ func (h *DailyClosingHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 	var drawerIDs []uuid.UUID
 	var startingCash, cashSales float64
 	for _, d := range drawers {
-		if d.OpenedAt != nil && d.OpenedAt.UTC().Truncate(24*time.Hour).Equal(businessDate) {
+		if d.OpenedAt != nil && !d.OpenedAt.Before(startOfDay) && d.OpenedAt.Before(endOfDay) {
 			drawerIDs = append(drawerIDs, d.ID)
 			startingCash += d.StartingCash
 		}
 	}
 
 	// Aggregate today's orders.
-	startOfDay := businessDate
-	endOfDay := businessDate.Add(24 * time.Hour)
-
 	orders, err := h.client.POSOrder.Query().
 		Where(
 			posorder.TenantID(tid),
@@ -147,9 +148,30 @@ func (h *DailyClosingHandler) CloseDay(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to aggregate refunds", http.StatusInternalServerError)
 		return
 	}
+	// A refund row only names its sale, so the sale decides which outlet the money left.
+	refundedOrders := make([]uuid.UUID, 0, len(refunds))
+	for _, ref := range refunds {
+		refundedOrders = append(refundedOrders, ref.OrderID)
+	}
+	ownOrders := map[uuid.UUID]bool{}
+	if len(refundedOrders) > 0 {
+		ids, idErr := h.client.POSOrder.Query().
+			Where(posorder.IDIn(refundedOrders...), posorder.TenantID(tid), posorder.OutletID(outletID)).
+			IDs(ctx)
+		if idErr != nil {
+			h.log.Error("refunded orders query failed", zap.Error(idErr))
+			jsonError(w, "failed to aggregate refunds", http.StatusInternalServerError)
+			return
+		}
+		for _, id := range ids {
+			ownOrders[id] = true
+		}
+	}
 	var totalRefunds float64
 	for _, ref := range refunds {
-		totalRefunds += ref.Amount
+		if ownOrders[ref.OrderID] {
+			totalRefunds += ref.Amount
+		}
 	}
 
 	// Aggregate logged cash-drawer movements for the day's drawers so an

@@ -361,7 +361,7 @@ func (h *AppointmentHandler) Availability(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	date, err := time.Parse("2006-01-02", dateStr)
+	dayStart, err := parseDayStartIn(dateStr, tenantLocation(r.Context(), h.db, tid))
 	if err != nil {
 		jsonError(w, "invalid date format, use YYYY-MM-DD", http.StatusBadRequest)
 		return
@@ -372,15 +372,14 @@ func (h *AppointmentHandler) Availability(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	dayStart := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC)
-	dayEnd := dayStart.Add(24 * time.Hour)
+	dayEnd := dayStart.AddDate(0, 0, 1)
 
 	bookedAppts, err := h.db.Appointment.Query().
 		Where(
 			entappt.TenantID(tid),
 			entappt.StaffMemberIDEQ(staffID),
 			entappt.StartTimeGTE(dayStart),
-			entappt.StartTimeLTE(dayEnd),
+			entappt.StartTimeLT(dayEnd),
 			entappt.StatusNEQ(entappt.StatusCancelled),
 		).
 		Order(ent.Asc(entappt.FieldStartTime)).

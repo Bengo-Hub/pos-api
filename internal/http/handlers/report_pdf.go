@@ -142,6 +142,8 @@ func (h *ReportPDFHandler) newReport(ctx context.Context, tid uuid.UUID, oid *uu
 	if oid != nil {
 		brandOutlet = *oid
 	}
+	// The page prints the period and the time it was made as the tenant's clock shows them.
+	loc := tenantLocation(ctx, h.db, tid)
 	brand := outletBranding(ctx, h.db, h.cache, h.authURL, tid, brandOutlet)
 	logo, logoType := fetchReceiptLogo(brand.LogoURL)
 	outletName, outletAddr := h.outletInfo(ctx, tid, oid)
@@ -168,9 +170,9 @@ func (h *ReportPDFHandler) newReport(ctx context.Context, tid uuid.UUID, oid *uu
 		LogoType:              logoType,
 		ProviderFooterEnabled: providerfooter.Resolve(ctx, h.db, tid),
 		Meta:                  meta,
-		PeriodFrom:            from,
-		PeriodTo:              to,
-		GeneratedAt:           time.Now().UTC(),
+		PeriodFrom:            from.In(loc),
+		PeriodTo:              to.In(loc),
+		GeneratedAt:           time.Now().In(loc),
 		Currency:              "KES",
 		Landscape:             landscape,
 	}
@@ -195,7 +197,7 @@ func (h *ReportPDFHandler) write(w http.ResponseWriter, r *http.Request, report 
 	if format == docs.FormatCSV {
 		ext = "csv"
 	}
-	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().UTC().Format("2006-01-02"), ext)
+	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().In(requestTenantLocation(r, h.db)).Format("2006-01-02"), ext)
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filename))
 	_, _ = w.Write(b)
@@ -324,26 +326,10 @@ func fmtQty(v float64) string {
 // reports' tenant-local day boundaries rather than UTC.
 func parseReportRange(r *http.Request, loc *time.Location) (from, to time.Time) {
 	if loc == nil {
-		loc = time.UTC
+		loc = loadLocation(defaultTenantTZ)
 	}
 	now := time.Now().In(loc)
-	from = startOfDayIn(now, loc)
-	to = now
-	if s := r.URL.Query().Get("from"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			from = t
-		} else if t, err := parseDayStartIn(s, loc); err == nil {
-			from = t
-		}
-	}
-	if s := r.URL.Query().Get("to"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			to = t
-		} else if t, err := parseDayStartIn(s, loc); err == nil {
-			to = t.Add(24*time.Hour - time.Second)
-		}
-	}
-	return from, to
+	return queryRange(r, "from", "to", loc, startOfDayIn(now, loc), now)
 }
 
 // ── 1. Reset Summary Report ─────────────────────────────────────────────────────
@@ -644,7 +630,8 @@ func (h *ReportPDFHandler) DailySales(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	oid := h.outletScope(r)
-	from, to := parseReportRange(r, requestTenantLocation(r, h.db))
+	loc := requestTenantLocation(r, h.db)
+	from, to := parseReportRange(r, loc)
 
 	orders, err := h.completedOrders(ctx, tid, oid, from, to, true)
 	if err != nil {
@@ -676,7 +663,7 @@ func (h *ReportPDFHandler) DailySales(w http.ResponseWriter, r *http.Request) {
 		// created_at — completedOrders already SELECTS rows by effective date range
 		// (effectiveDateGTE/LTE above), so bucketing by raw created_at here would land a
 		// backdated sale in the wrong day's row even though it was correctly included.
-		day := ordersmod.EffectiveOrderDate(o).UTC().Format("2006-01-02")
+		day := ordersmod.EffectiveOrderDate(o).In(loc).Format("2006-01-02")
 		if buckets[day] == nil {
 			buckets[day] = &dayRow{}
 		}
@@ -818,9 +805,10 @@ func (h *ReportPDFHandler) ShiftReportPDF(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	loc := tenantLocation(ctx, h.db, tid)
 	closedAt := "—"
 	if session.ClosedAt != nil {
-		closedAt = session.ClosedAt.UTC().Format("02 Jan 2006 15:04")
+		closedAt = session.ClosedAt.In(loc).Format("02 Jan 2006 15:04")
 	}
 	closingFloat := 0.0
 	if session.ClosingFloat != nil {
@@ -831,7 +819,7 @@ func (h *ReportPDFHandler) ShiftReportPDF(w http.ResponseWriter, r *http.Request
 		variance = *session.Variance
 	}
 
-	report := h.newReport(ctx, tid, shiftOutletID, "Shift Report", "X Report", session.OpenedAt.UTC(), timeOrNow(session.ClosedAt), false)
+	report := h.newReport(ctx, tid, shiftOutletID, "Shift Report", "X Report", session.OpenedAt, timeOrNow(session.ClosedAt), false)
 	report.Currency = currency
 	report.Cards = []docs.Card{
 		{Label: "Net Sales", Value: currency + " " + fmtAmount(totalRevenue-totalRefunds), Sub: fmt.Sprintf("%d order(s)", sum.OrderCount)},
@@ -843,7 +831,7 @@ func (h *ReportPDFHandler) ShiftReportPDF(w http.ResponseWriter, r *http.Request
 			{Label: "Session", Value: session.ID.String()},
 			{Label: "Staff", Value: staffName},
 			{Label: "Device", Value: deviceLabel},
-			{Label: "Opened", Value: session.OpenedAt.UTC().Format("02 Jan 2006 15:04")},
+			{Label: "Opened", Value: session.OpenedAt.In(loc).Format("02 Jan 2006 15:04")},
 			{Label: "Closed", Value: closedAt},
 			{Label: "Status", Value: strings.ToUpper(session.SessionStatus)},
 		}},

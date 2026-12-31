@@ -47,6 +47,7 @@ type eventBookingInput struct {
 //   - flat (HALL_HIRE)        → fixed venue charge; adding delegates within capacity costs nothing extra
 //   - per_delegate_per_day    → unit × max(delegates,min) × days; only meal/delegate charges scale
 //   - per_session             → unit × days
+//
 // Returns ok=false when there's no bundle, inventory is unreachable, or no pricing — caller
 // then keeps the manually-entered total. Also returns the bundle's meal periods for validation.
 func (h *HotelHandler) deriveConferenceTotal(ctx context.Context, tenantID, bundleID string, delegates, days int) (total float64, basis string, mealPeriods []string, ok bool) {
@@ -114,8 +115,7 @@ func (h *HotelHandler) CreateEventBooking(w http.ResponseWriter, r *http.Request
 	// is unreachable.
 	if h.subsClient != nil {
 		if limit, ok := h.subsClient.GetLimit(r.Context(), tid.String(), "max_conference_events"); ok {
-			now := time.Now().UTC()
-			monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+			monthStart := startOfMonthIn(time.Now(), tenantLocation(r.Context(), h.client, tid))
 			count, cerr := h.client.EventBooking.Query().
 				Where(enteventbooking.TenantID(tid), enteventbooking.CreatedAtGTE(monthStart)).
 				Count(r.Context())
@@ -418,8 +418,9 @@ func (h *HotelHandler) ReconcileEvent(w http.ResponseWriter, r *http.Request) {
 		period string
 	}
 	agg := map[key]*reconcileRow{}
+	loc := tenantLocation(r.Context(), h.client, tid)
 	for _, c := range cards {
-		k := key{day: c.ConferenceDay.Format("2006-01-02"), period: string(c.MealPeriod)}
+		k := key{day: c.ConferenceDay.In(loc).Format("2006-01-02"), period: string(c.MealPeriod)}
 		row := agg[k]
 		if row == nil {
 			row = &reconcileRow{ConferenceDay: k.day, MealPeriod: k.period}

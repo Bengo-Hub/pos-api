@@ -1242,13 +1242,10 @@ func (h *TableHandler) ListReservations(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if dateStr := r.URL.Query().Get("date"); dateStr != "" {
-		day, err := time.Parse("2006-01-02", dateStr)
-		if err == nil {
-			start := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-			end := start.Add(24 * time.Hour)
+		if start, err := parseDayStartIn(dateStr, requestTenantLocation(r, h.client)); err == nil {
 			q = q.Where(
 				entreservation.ScheduledAtGTE(start),
-				entreservation.ScheduledAtLT(end),
+				entreservation.ScheduledAtLT(start.AddDate(0, 0, 1)),
 			)
 		}
 	}
@@ -1505,17 +1502,17 @@ func (h *TableHandler) GetAvailableSlots(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	loc := tenantLocation(r.Context(), h.client, tid)
 	dateStr := r.URL.Query().Get("date")
 	if dateStr == "" {
-		dateStr = time.Now().Format("2006-01-02")
+		dateStr = time.Now().In(loc).Format("2006-01-02")
 	}
-	day, err := time.Parse("2006-01-02", dateStr)
+	dayStart, err := parseDayStartIn(dateStr, loc)
 	if err != nil {
 		jsonError(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
 		return
 	}
-	dayStart := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-	dayEnd := dayStart.Add(24 * time.Hour)
+	dayEnd := dayStart.AddDate(0, 0, 1)
 
 	partySize := 1
 	if ps := r.URL.Query().Get("party_size"); ps != "" {

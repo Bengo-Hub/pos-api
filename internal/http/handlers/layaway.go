@@ -160,7 +160,13 @@ func (h *LayawayHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	remaining := input.TotalAmount.Sub(input.DepositAmount)
 
+	var dueDate *time.Time
+	if input.DueDate != nil {
+		dueDate = parseDateParam(*input.DueDate, false, tenantLocation(r.Context(), h.db, tid))
+	}
+
 	c := h.db.LayawayPlan.Create().
+		SetNillableDueDate(dueDate).
 		SetTenantID(tid).
 		SetOutletID(outletID).
 		SetCustomerName(input.CustomerName).
@@ -249,7 +255,7 @@ func (h *LayawayHandler) ListStaffCredit(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	p := pagination.Parse(r)
-	from, to, _ := parseCreatedAtRange(r)
+	from, to, _ := parseCreatedAtRange(r, h.db)
 	rows, total, err := h.staffCredit.List(r.Context(), tid, r.URL.Query().Get("status"), from, to, p.Limit, p.Offset)
 	if err != nil {
 		h.log.Error("list staff-credit links failed", zap.Error(err))
@@ -282,7 +288,7 @@ func (h *LayawayHandler) List(w http.ResponseWriter, r *http.Request) {
 			q = q.Where(layawayplan.OutletID(oid))
 		}
 	}
-	if from, to, ok := parseCreatedAtRange(r); ok {
+	if from, to, ok := parseCreatedAtRange(r, h.db); ok {
 		q = q.Where(layawayplan.CreatedAtGTE(from), layawayplan.CreatedAtLTE(to))
 	}
 
