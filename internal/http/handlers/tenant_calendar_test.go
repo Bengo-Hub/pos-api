@@ -148,7 +148,9 @@ func TestExportDailyReport_RowsAreTheTenantsDays(t *testing.T) {
 func TestCloseDay_OwnRefundsAndOwnDay(t *testing.T) {
 	client := openSQLiteTestClient(t, "close_day")
 	ctx := context.Background()
-	tid, outlet := uuid.New(), uuid.New()
+	tid := uuid.New()
+	outlet := client.Outlet.Create().SetTenantID(tid).SetTenantSlug("demo").SetCode("MAIN").SetName("Main").
+		SetUseCase("retail").SaveX(ctx).ID
 	now := time.Now().In(loadLocation(""))
 	mine := seedDueOrder(t, client, tid, dueSeed{outlet: outlet, status: "completed", total: 1000, paid: 1000, created: now})
 	otherOutlet := seedDueOrder(t, client, tid, dueSeed{outlet: uuid.New(), status: "completed", total: 500, paid: 500, created: now})
