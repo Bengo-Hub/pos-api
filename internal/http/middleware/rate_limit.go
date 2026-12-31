@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,48 +15,85 @@ import (
 	sharedratelimit "github.com/Bengo-Hub/shared-ratelimit"
 )
 
-// RateLimitConfig holds defaults for the sliding-window rate limiter.
+// RateLimitConfig is one limit: Requests per Window for each caller it counts.
 type RateLimitConfig struct {
-	// Requests allowed per Window per unique IP.
 	Requests int
 	Window   time.Duration
 }
 
-// DefaultRateLimitConfig returns sensible production defaults (100 req / 60s per IP).
+// DefaultRateLimitConfig is the general limit for one client IP without a valid sign-in.
 func DefaultRateLimitConfig() RateLimitConfig {
 	return RateLimitConfig{Requests: 100, Window: 60 * time.Second}
 }
 
-// IPRateLimit limits requests per client IP on shared-ratelimit's Limiter: GCRA in Redis, exact
-// across every pos-api replica, with a per-pod fallback while Redis is down. Returns 429 with
-// Retry-After and X-RateLimit-* headers. WebSocket/SSE and health probes are exempt inside the
-// shared limiter; the poll endpoints below are exempt here.
-func IPRateLimit(rc *redis.Client, log *zap.Logger, cfg RateLimitConfig) func(http.Handler) http.Handler {
+// DefaultUserRateLimitConfig is the general limit for one signed-in user. The busiest minute measured
+// for a whole shop was about 110 calls (2026-12-30), so a login shared by several tills still fits.
+func DefaultUserRateLimitConfig() RateLimitConfig {
+	return RateLimitConfig{Requests: 300, Window: 60 * time.Second}
+}
+
+// userIDKey holds the signed-in user RateLimit found, so the token is verified once per request.
+type userIDKey struct{}
+
+// RateLimit is the general limit on shared-ratelimit's Limiter: GCRA in Redis, exact across every
+// pos-api replica, with a per-pod fallback while Redis is down. It answers 429 with Retry-After and
+// X-RateLimit-* headers.
+//
+// A signed-in request counts for its user and any other request for its client IP. The tills of a
+// shop share one IP, so counting them together refused a busy shop's own work. userID must return a
+// user only for a token it has verified (handlers.TokenOwner), or anyone could pick their own bucket.
+//
+// WebSocket/SSE and health probes are exempt inside the shared limiter, the poll endpoints here.
+func RateLimit(rc *redis.Client, log *zap.Logger, userID func(*http.Request) string, perIP, perUser RateLimitConfig) func(http.Handler) http.Handler {
 	if rc == nil {
 		// No Redis — pass through (allow all). Warn via no-op so callers can detect this.
 		return func(next http.Handler) http.Handler { return next }
 	}
-	if cfg.Requests <= 0 {
-		cfg = DefaultRateLimitConfig()
+	if perIP.Requests <= 0 {
+		perIP = DefaultRateLimitConfig()
+	}
+	if perUser.Requests <= 0 {
+		perUser = DefaultUserRateLimitConfig()
 	}
 
 	limiter := sharedratelimit.NewLimiter(rc, log, "pos")
-	return limiter.MiddlewareWith(sharedratelimit.IPKey, sharedratelimit.Options{
-		Limit:  cfg.Requests,
-		Window: cfg.Window,
-		Skip: func(r *http.Request) bool {
-			// Exempt long-lived SSE streams and the lightweight payment-status poll from the per-IP
-			// counter: a stream holds one connection but the browser reconnects on the 30s request
-			// timeout, and a bounded payment poll fires a handful of times — counting either against
-			// the shared 100/60s budget starves normal POS traffic and 429-storms the very endpoint
-			// the cashier is waiting on. Confirmation correctness is owned by the treasury NATS
-			// subscriber, not these endpoints.
-			// /catalog/version is the terminal's tiny catalog-freshness poll (two aggregates on an
-			// indexed column, fired every ~45s per terminal) — same starvation math as payment-status.
-			p := r.URL.Path
-			return strings.HasSuffix(p, "/stream") || strings.HasSuffix(p, "/payment-status") || strings.HasSuffix(p, "/catalog/version")
-		},
-	})
+	limitIP := limiter.MiddlewareWith(sharedratelimit.IPKey, sharedratelimit.Options{Limit: perIP.Requests, Window: perIP.Window})
+	limitUser := limiter.MiddlewareWith(func(r *http.Request) string {
+		id, _ := r.Context().Value(userIDKey{}).(string)
+		return "user:" + id
+	}, sharedratelimit.Options{Limit: perUser.Requests, Window: perUser.Window, Name: "user"})
+
+	return func(next http.Handler) http.Handler {
+		byIP, byUser := limitIP(next), limitUser(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if notCounted(r) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if userID != nil {
+				if id := userID(r); id != "" {
+					byUser.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userIDKey{}, id)))
+					return
+				}
+			}
+			byIP.ServeHTTP(w, r)
+		})
+	}
+}
+
+// notCounted exempts requests from RateLimit.
+//
+// Long-lived SSE streams and the lightweight payment-status poll: a stream holds one connection but
+// the browser reconnects on the 30s request timeout, and a bounded payment poll fires a handful of
+// times. Counting either starves normal POS traffic and refuses the very endpoint the cashier is
+// waiting on. Confirmation correctness is owned by the treasury NATS subscriber, not these endpoints.
+//
+// /catalog/version is the terminal's tiny catalog-freshness poll (two aggregates on an indexed
+// column, fired every ~45s per terminal), exempt for the same reason.
+func notCounted(r *http.Request) bool {
+	p := r.URL.Path
+	return sharedratelimit.SkipStreaming(r) || strings.HasSuffix(p, "/stream") ||
+		strings.HasSuffix(p, "/payment-status") || strings.HasSuffix(p, "/catalog/version")
 }
 
 // DefaultInitiateRateLimitConfig bounds payment prompts on the public initiate proxy: 3 prompts per
@@ -124,8 +162,8 @@ func DefaultPINRateLimitConfig() RateLimitConfig {
 
 // PINRateLimit is a per-IP limiter (shared-ratelimit GCRA, exact across replicas) dedicated to PIN
 // authentication routes (identify/login/step-up), built on shared-ratelimit's Limiter. It uses
-// its own Redis key namespace ("rl:pos-pin:" vs IPRateLimit's "rl:pos:") so it counts
-// independently of — and stacks with — the general per-IP limiter rather than sharing/racing its
+// its own Redis key namespace ("rl:pos-pin:" vs RateLimit's "rl:pos:") so it counts
+// independently of — and stacks with — the general limiter rather than sharing/racing its
 // counter.
 //
 // Why this exists: PIN uniqueness is enforced per-tenant, not globally, so the SAME weak/common

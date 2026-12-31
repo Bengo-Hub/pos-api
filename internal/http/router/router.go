@@ -92,6 +92,8 @@ func New(
 	maintenanceWindow *handlers.MaintenanceWindowHandler,
 	tenantExport http.Handler,
 	loyaltyMerge *handlers.LoyaltyMergeHandler,
+	// tokenUserID gives the general rate limit the user of a verified token (handlers.TokenOwner).
+	tokenUserID func(*http.Request) string,
 	// posRoutes register further routes on the tenant's /pos group (approvals, tenant settings,
 	// off-system receipts), so new handlers need no new positional parameter here.
 	posRoutes ...func(pos chi.Router),
@@ -133,7 +135,7 @@ func New(
 	// request timeout is meaningless for a stream that's SUPPOSED to stay open indefinitely.
 	r.Use(httpware.BypassForStreaming(middleware.Timeout(30 * time.Second)))
 	r.Use(middleware.RequestSize(10 << 20)) // 10 MB max body size
-	r.Use(outletmw.IPRateLimit(redisClient, log, outletmw.DefaultRateLimitConfig()))
+	r.Use(outletmw.RateLimit(redisClient, log, tokenUserID, outletmw.DefaultRateLimitConfig(), outletmw.DefaultUserRateLimitConfig()))
 
 	r.Get("/healthz", health.Liveness)
 	r.Get("/readyz", health.Readiness)

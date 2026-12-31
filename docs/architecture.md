@@ -33,7 +33,16 @@ The service adapts UI and business workflows based on the `use_case` configured 
 ### HTTP Layer (`internal/http/`)
 - `router/router.go` — Route registration per tenant, RBAC middleware
 - `handlers/` — One handler per module: orders, payments, tables, kds, hotel, drawer, etc.
-- Middleware: `RequireAuth` (JWT/API-key), `RequirePermission`, rate limiting (DB-driven)
+- Middleware: `RequireAuth` (JWT/API-key), `RequirePermission`, rate limiting
+- Rate limiting (`internal/http/middleware/rate_limit.go`): 300 requests a minute per signed-in user, 100 a minute per client address for everything else. The tills of a shop share one address, so a signed-in call never counts for the address. `handlers.TokenOwner` verifies the token before the limiter and checks at most 10 tokens a minute per address that are signed with a key the pod has not seen. PIN sign-in (8 a minute per address) and payment prompts (3 a minute per payment and address) keep their own limits on top. The product version poll, the payment status poll and streams are not counted.
+
+### Days, months and time zones
+- A day is the tenant's day, midnight to midnight in the tenant's zone (`internal/shared/tenanttime`, Africa/Nairobi when none is set). Never cut a day with `time.Now().UTC()` or `Truncate(24 * time.Hour)`: until 3 am in Nairobi that is the day before.
+- Handlers read `from` and `to` through `queryRange` (`internal/http/handlers/tenant_timezone.go`). A date covers the whole day, up to the last microsecond before the next midnight, the finest step PostgreSQL stores.
+- A report without dates covers this calendar month so far. The printed reports cover today.
+- `GET /pos/reports/summary` compares the range with `compare_from` and `compare_to` when given. The dashboard sends them because months differ in length: 1 to 31 December is compared with 1 to 30 November.
+- Charts, the CSV export and printed reports group sales by the tenant's day of `EffectiveOrderDate`. A sale moved to another date is stored as that day's midnight in the tenant's zone, so grouping it in UTC puts it one day early.
+- Columns that hold a date and no time (`daily_closings.business_date`, a stay's arrival) keep UTC midnight of that date, see `calendarDateIn`.
 
 ### Service Layer (`internal/modules/`)
 
