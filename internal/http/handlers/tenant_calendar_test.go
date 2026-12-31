@@ -148,7 +148,7 @@ func TestExportDailyReport_RowsAreTheTenantsDays(t *testing.T) {
 func TestCloseDay_OwnRefundsAndOwnDay(t *testing.T) {
 	client := openSQLiteTestClient(t, "close_day")
 	ctx := context.Background()
-	tid := uuid.New()
+	tid := client.Tenant.Create().SetID(uuid.New()).SetName("Demo").SetSlug("demo").SaveX(ctx).ID
 	outlet := client.Outlet.Create().SetTenantID(tid).SetTenantSlug("demo").SetCode("MAIN").SetName("Main").
 		SetUseCase("retail").SaveX(ctx).ID
 	now := time.Now().In(loadLocation(""))
