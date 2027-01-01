@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Bengo-Hub/httpware"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
@@ -44,7 +45,39 @@ func (d sqlite3Driver) Open(name string) (driver.Conn, error) {
 			return nil, err
 		}
 	}
-	return conn, nil
+	full, ok := conn.(sqliteConn)
+	if !ok {
+		_ = conn.Close()
+		return nil, fmt.Errorf("sqlite connection %T misses an interface the tests need", conn)
+	}
+	return utcConn{full}, nil
+}
+
+// sqliteConn is what database/sql uses of the driver's connection.
+type sqliteConn interface {
+	driver.Conn
+	driver.ConnBeginTx
+	driver.ConnPrepareContext
+	driver.ExecerContext
+	driver.QueryerContext
+}
+
+// utcConn writes every time in UTC. SQLite keeps a time as text and compares it as text, so a sale
+// stamped in UTC and a day that begins at midnight in Nairobi only compare rightly in one zone.
+// Without this the report tests fail when they run between midnight and 03:00 in Nairobi.
+// PostgreSQL compares the moments themselves and needs none of it.
+type utcConn struct{ sqliteConn }
+
+func (utcConn) CheckNamedValue(nv *driver.NamedValue) error {
+	v, err := driver.DefaultParameterConverter.ConvertValue(nv.Value)
+	if err != nil {
+		return err
+	}
+	if t, ok := v.(time.Time); ok {
+		v = t.UTC()
+	}
+	nv.Value = v
+	return nil
 }
 
 func init() {
