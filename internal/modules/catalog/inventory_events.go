@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -368,6 +369,13 @@ func (h *InventoryEventHandler) bustCatalogSourceCache(ctx context.Context, tena
 	}
 }
 
+// isModifierChange tells whether an item.updated event is about the item's choices only. Inventory
+// sends the reasons modifier_group_* and modifier_option_*, without the item's own fields.
+func isModifierChange(evt *sharedevents.Event) bool {
+	reason, _ := evt.Payload["reason"].(string)
+	return strings.HasPrefix(reason, "modifier_")
+}
+
 // syncCatalogItem upserts the POSCatalogOverride projection for an inventory item.
 // Item name/description/image are always fetched fresh from inventory-api at request time;
 // this row stores POS-relevant flags + the synced reference data (use_case, tax, compliance)
@@ -376,6 +384,11 @@ func (h *InventoryEventHandler) syncCatalogItem(ctx context.Context, evt *shared
 	sku, _ := evt.Payload["sku"].(string)
 	itemType, _ := evt.Payload["type"].(string)
 	if sku == "" {
+		// Only the choices on the item changed ({item_id, reason}): nothing to store here, but the
+		// tills read the choices with the menu, so they have to load it again.
+		if isModifierChange(evt) {
+			return h.onStockUpdated(ctx, evt)
+		}
 		return nil
 	}
 
