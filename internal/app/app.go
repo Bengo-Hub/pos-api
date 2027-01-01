@@ -492,6 +492,8 @@ func New(ctx context.Context) (*App, error) {
 	// Retail module: layaway plans, weighing scale, purchase orders proxy
 	// Staff fund-from-salary (premium): pos→erp S2S client + provisioner/settler.
 	erpClient := erp.NewClient(cfg.ERP.ServiceURL, cfg.ERP.APIKey, cfg.ERP.RequestTimeout, log)
+	deviceHandler.SetTillChecker(erpClient)
+	deviceHandler.SetAuditService(auditSvc)
 	staffCreditSvc := staffcredit.NewService(entClient, erpClient, eventPub, subsClient, log)
 	// Staff purchases that failed to reach erp are re-sent with backoff, then alerted on.
 	var staffAlerts staffcredit.AlertPublisher

@@ -282,8 +282,8 @@ func (p *Publisher) PublishDeviceRegistered(ctx context.Context, tenantID uuid.U
 }
 
 // PublishShift publishes pos.shift.opened, or pos.shift.closed when ended, for a shift somebody
-// started or ended by hand. Consumed by erp-api, which keeps the person's attendance in step for
-// companies whose plan has ERP.
+// started or ended themselves. Consumed by erp-api, which keeps the person's attendance in step for
+// companies whose plan has ERP; own_till and location tell it whether that was at work.
 func (p *Publisher) PublishShift(ctx context.Context, tenantID uuid.UUID, ended bool, data map[string]any) error {
 	if ended {
 		return p.publish(ctx, tenantID, "shift.closed", data)

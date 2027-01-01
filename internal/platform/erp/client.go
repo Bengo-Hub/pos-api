@@ -1,6 +1,7 @@
-// Package erp is a thin S2S client for erp-api, used to push a POS staff purchase (goods taken on
-// credit/layaway funded from salary) into an ERP payroll recoverable. Keyed on the shared auth user
-// id; erp resolves/creates the employee. Uses the shared INTERNAL_SERVICE_KEY via X-API-Key +
+// Package erp is a thin S2S client for erp-api. It pushes a POS staff purchase (goods taken on
+// credit/layaway funded from salary) into an ERP payroll recoverable, and asks whether a shift on the
+// till clocks somebody in or out (till_check.go). Keyed on the shared auth user id; erp
+// resolves/creates the employee. Uses the shared INTERNAL_SERVICE_KEY via X-API-Key +
 // X-Tenant-ID (erp resolves the tenant from the header for S2S). See feedback_s2s_service_key.
 package erp
 

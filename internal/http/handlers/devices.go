@@ -14,14 +14,14 @@ import (
 	"go.uber.org/zap"
 
 	authclient "github.com/Bengo-Hub/shared-auth-client"
+	"github.com/bengobox/pos-service/internal/audit"
 	"github.com/bengobox/pos-service/internal/ent"
-	"github.com/bengobox/pos-service/internal/ent/posdevice"
 	enthelditem "github.com/bengobox/pos-service/internal/ent/helditem"
+	"github.com/bengobox/pos-service/internal/ent/posdevice"
 	"github.com/bengobox/pos-service/internal/ent/posdevicesession"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
 	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
 	"github.com/bengobox/pos-service/internal/modules/shifts"
-	"github.com/bengobox/pos-service/internal/platform/events"
 	"github.com/bengobox/pos-service/internal/platform/subscriptions"
 )
 
@@ -29,11 +29,19 @@ import (
 // ResponseWriter, so the caller must return without writing again.
 var errLimitWritten = errors.New("subscription limit response written")
 
+// devicePublisher announces shifts and new devices (events.Publisher).
+type devicePublisher interface {
+	PublishShift(ctx context.Context, tenantID uuid.UUID, ended bool, data map[string]any) error
+	PublishDeviceRegistered(ctx context.Context, tenantID uuid.UUID, data map[string]any) error
+}
+
 // DeviceHandler handles device session (shift) endpoints.
 type DeviceHandler struct {
 	log    *zap.Logger
 	client *ent.Client
-	pub    *events.Publisher
+	pub    devicePublisher
+	tills  tillChecker    // what a shift means for attendance (shift_clock.go); nil: not asked
+	audit  *audit.Service // nil: not recorded
 	// cashControl fetches the close-of-day deposit instruction (C10); nil closes as before.
 	cashControl *cashcontrol.Client
 }
@@ -46,7 +54,7 @@ func NewDeviceHandler(log *zap.Logger, client *ent.Client) *DeviceHandler {
 }
 
 // SetPublisher injects the event publisher for usage tracking events.
-func (h *DeviceHandler) SetPublisher(pub *events.Publisher) {
+func (h *DeviceHandler) SetPublisher(pub devicePublisher) {
 	h.pub = pub
 }
 
@@ -137,6 +145,8 @@ type openSessionInput struct {
 	OpeningFloat float64        `json:"opening_float"`
 	DeviceID     *uuid.UUID     `json:"device_id,omitempty"`
 	Metadata     map[string]any `json:"metadata,omitempty"`
+	// Location goes to the ERP with the shift event (shift_clock.go).
+	Location *shiftLocation `json:"location,omitempty"`
 }
 
 // OpenSession handles POST /{tenantID}/pos/devices/current/sessions/open
@@ -185,7 +195,7 @@ func (h *DeviceHandler) OpenSession(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to open session", http.StatusInternalServerError)
 		return
 	}
-	h.publishShift(r.Context(), session, false)
+	h.publishShift(r.Context(), session, false, input.Location)
 
 	w.WriteHeader(http.StatusCreated)
 	jsonOK(w, session)
@@ -193,26 +203,16 @@ func (h *DeviceHandler) OpenSession(w http.ResponseWriter, r *http.Request) {
 
 // publishShift announces a shift that was started or ended. The shift itself is already saved, so a
 // failure is only logged.
-func (h *DeviceHandler) publishShift(ctx context.Context, session *ent.POSDeviceSession, ended bool) {
+func (h *DeviceHandler) publishShift(ctx context.Context, session *ent.POSDeviceSession, ended bool, loc *shiftLocation) {
 	if h.pub == nil || session.UserID == uuid.Nil {
 		return
 	}
-	at := session.OpenedAt
-	if ended && session.ClosedAt != nil {
-		at = *session.ClosedAt
+	dev, err := h.client.POSDevice.Query().Where(posdevice.ID(session.DeviceID)).WithOutlet().Only(ctx)
+	if err != nil {
+		h.log.Warn("shift event: device not loaded", zap.String("session_id", session.ID.String()), zap.Error(err))
+		dev = nil
 	}
-	data := map[string]any{
-		"session_id": session.ID.String(),
-		"user_id":    session.UserID.String(),
-		"at":         at.UTC().Format(time.RFC3339Nano),
-	}
-	if dev, err := h.client.POSDevice.Query().Where(posdevice.ID(session.DeviceID)).WithOutlet().Only(ctx); err == nil {
-		data["outlet_id"] = dev.OutletID.String()
-		if dev.Edges.Outlet != nil {
-			data["outlet_name"] = dev.Edges.Outlet.Name
-		}
-	}
-	if err := h.pub.PublishShift(ctx, session.TenantID, ended, data); err != nil {
+	if err := h.pub.PublishShift(ctx, session.TenantID, ended, shiftEvent(ctx, session, dev, ended, loc)); err != nil {
 		h.log.Warn("shift event not published", zap.String("session_id", session.ID.String()), zap.Bool("ended", ended), zap.Error(err))
 	}
 }
@@ -320,6 +320,8 @@ type closeSessionInput struct {
 	ClosingFloat float64        `json:"closing_float"`
 	Notes        string         `json:"notes,omitempty"`
 	Metadata     map[string]any `json:"metadata,omitempty"`
+	// Location goes to the ERP with the shift event (shift_clock.go).
+	Location *shiftLocation `json:"location,omitempty"`
 }
 
 // CloseSession handles POST /{tenantID}/pos/devices/current/sessions/close
@@ -386,10 +388,10 @@ func (h *DeviceHandler) CloseSession(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"error":       "you have set-aside items that must be claimed or voided before closing your shift",
-			"code":        "held_items_outstanding",
-			"held_items":  heldOpen,
-			"held_count":  len(heldOpen),
+			"error":      "you have set-aside items that must be claimed or voided before closing your shift",
+			"code":       "held_items_outstanding",
+			"held_items": heldOpen,
+			"held_count": len(heldOpen),
 		})
 		return
 	}
@@ -422,9 +424,11 @@ func (h *DeviceHandler) CloseSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only a shift somebody ended counts as going home; the auto-end worker says nothing, because
-	// it closes a forgotten shift hours after the person left.
-	h.publishShift(r.Context(), updated, true)
+	// Only a shift somebody ended themselves counts as going home. The auto-end worker and a manager
+	// who ends a colleague's shift say nothing: they may do it hours after the person left.
+	if updated.UserID == userID {
+		h.publishShift(r.Context(), updated, true, input.Location)
+	}
 
 	variance := closingFloat - expectedCash
 

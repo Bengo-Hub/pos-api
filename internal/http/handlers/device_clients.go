@@ -91,6 +91,12 @@ func touchOutletDeviceClient(ctx context.Context, client *ent.Client, log *zap.L
 		if first, _ := prev["first_seen_at"].(string); first != "" {
 			entry["first_seen_at"] = first
 		}
+		// The own-till mark stays until a manager takes it away (markClient).
+		for _, k := range []string{clientAtOutletKey, "at_outlet_by", "at_outlet_since"} {
+			if v, ok := prev[k]; ok {
+				entry[k] = v
+			}
+		}
 		// A sign-in without a device name keeps the one set earlier.
 		if _, named := entry["device_name"]; !named {
 			if name, _ := prev["device_name"].(string); name != "" {
@@ -111,13 +117,16 @@ func touchOutletDeviceClient(ctx context.Context, client *ent.Client, log *zap.L
 	}
 }
 
-// pruneDeviceClients drops the least recently seen entries beyond max.
+// pruneDeviceClients drops the least recently seen entries beyond max. An own till is never dropped:
+// it would quietly stop clocking people in.
 func pruneDeviceClients(clients map[string]any, max int) {
 	if len(clients) <= max {
 		return
 	}
 	for _, k := range sortedDeviceClientKeys(clients)[max:] {
-		delete(clients, k)
+		if entry, _ := clients[k].(map[string]any); !isAtOutlet(entry) {
+			delete(clients, k)
+		}
 	}
 }
 

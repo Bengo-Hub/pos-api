@@ -44,6 +44,25 @@ nobody is recorded against the zero user id). Each sign-in also records the brow
 device's `metadata.clients` under a row lock (`touchOutletDeviceClient`), keeping the 50 most
 recent. New orders fall back to the outlet's `web_terminal` id instead of the zero UUID.
 
+## Shifts and attendance (1 January 2027)
+
+For a company with ERP a shift also clocks the person in and out. The POS opens in any browser, so
+that holds only at work. The ERP decides, pos-api tells it where the shift was made:
+
+- **Own till.** `PUT /pos/devices/{deviceID}/clients/{clientKey}` with `{"at_outlet": true}` marks a
+  browser that stays at the outlet (`pos.config.change` or `pos.config.manage`, limited managers for
+  their outlets only, written to the audit log as `device.own_till`). The mark is kept in
+  `metadata.clients` and survives sign-ins and the 50-browser limit. Nothing is marked by default.
+- **Location.** `POST /pos/devices/current/clock-check` passes the ERP's answer on: `follows`,
+  `counts`, `reason`, `state`, `own_till`, or `unavailable` when the ERP does not answer within four
+  seconds. The screen asks the browser for a location only on `location_needed` and sends it with the
+  shift (`location` on open and close). pos-api passes it on with the event and stores it nowhere.
+- A shift ended by somebody else is not announced to the ERP. Before, a manager who closed a forgotten
+  shift in the evening also clocked that person out in the evening.
+
+The browser id is not a secret. Somebody who copies it from the till into their own browser would
+count as that till; the audit trail shows the same id from another address.
+
 ## Offline attribution
 
 pos-ui stores `rung_up_by_user_id`, `rung_up_by_name` and a device snapshot with each queued sale

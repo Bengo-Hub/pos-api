@@ -848,6 +848,9 @@ func New(
 							Post("/devices/current/sessions/open", devices.OpenSession)
 						pos.With(outletmw.RequireServicePermission(rbacSvc, "pos.sessions.add", "pos.sessions.manage")).
 							Post("/devices/current/sessions/close", devices.CloseSession)
+						pos.Post("/devices/current/clock-check", devices.ClockCheck)
+						pos.With(outletmw.RequireServicePermission(rbacSvc, "pos.config.change", "pos.config.manage")).
+							Put("/devices/{deviceID}/clients/{clientKey}", devices.SetClientAtOutlet)
 					}
 
 					// Terminal PIN auth (auth-protected endpoints)
