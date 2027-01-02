@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/bengobox/pos-service/internal/ent"
@@ -71,6 +72,23 @@ func TestTicketViewChannelAndLabel(t *testing.T) {
 		}
 		if v.Job != nil {
 			t.Errorf("%s: non-job order must carry no job header", c.name)
+		}
+	}
+}
+
+// A ticket without dishes sends an empty list. The board once crashed for a whole outlet because one
+// ticket came without the field.
+func TestTicketViewAlwaysSendsItems(t *testing.T) {
+	for name, items := range map[string][]map[string]any{"none": nil, "empty": {}, "one": {{"name": "Pizza"}}} {
+		raw, err := json.Marshal(ticketView(&ent.KDSTicket{Items: items}, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Items *[]map[string]any `json:"items"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil || got.Items == nil || len(*got.Items) != len(items) {
+			t.Errorf("%s: %s (%v)", name, raw, err)
 		}
 	}
 }

@@ -15,8 +15,9 @@ import (
 )
 
 // TakeLinesOffKDS takes voided units (by order line) off the order's open kitchen tickets, so the
-// stations stop preparing them. A ticket with nothing left on it is voided. Best effort: the bill
-// is already right when this runs.
+// stations stop preparing them. A ticket with nothing left on it is voided and keeps its last dishes,
+// like the tickets of a voided order, so the day view can show and count what was called off. Best
+// effort: the bill is already right when this runs.
 func (s *Service) TakeLinesOffKDS(ctx context.Context, order *ent.POSOrder, off map[uuid.UUID]float64) {
 	tickets, err := s.client.KDSTicket.Query().
 		Where(
@@ -35,10 +36,12 @@ func (s *Service) TakeLinesOffKDS(ctx context.Context, order *ent.POSOrder, off 
 			continue
 		}
 		status := t.Status
-		upd := s.client.KDSTicket.UpdateOneID(t.ID).SetItems(left)
+		upd := s.client.KDSTicket.UpdateOneID(t.ID)
 		if len(left) == 0 {
-			status = kdsticket.StatusVoided
+			status, left = kdsticket.StatusVoided, t.Items
 			upd = upd.SetStatus(status).SetCompletedAt(time.Now())
+		} else {
+			upd = upd.SetItems(left)
 		}
 		if err := upd.Exec(ctx); err != nil {
 			s.log.Warn("kds: ticket of a changed order not updated", zap.String("ticket_id", t.ID.String()), zap.Error(err))

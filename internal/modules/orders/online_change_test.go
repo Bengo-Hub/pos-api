@@ -333,6 +333,11 @@ func TestOnlineItemsChangeMovesTheOrderStatus(t *testing.T) {
 	if o, err := rig.svc.ApplyOnlineItemsChange(ctx, rig.tenant, noPizza); err != nil || o.Status != StatusReadyForPickup {
 		t.Errorf("nothing left to prepare: status %v, err %v", o.Status, err)
 	}
+	// The kitchen's ticket is voided and still says what was called off.
+	voided := rig.client.KDSTicket.Query().Where(kdsticket.StatusEQ(kdsticket.StatusVoided)).OnlyX(ctx)
+	if len(voided.Items) != 1 || stringField(voided.Items[0], "sku") != "PIZZA" {
+		t.Errorf("dishes of the voided ticket: %v", voided.Items)
+	}
 }
 
 // Orders received before lines carried ordering's id are matched by SKU and get the id.

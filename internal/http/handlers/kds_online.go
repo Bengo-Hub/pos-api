@@ -23,11 +23,13 @@ import (
 // on channel only, so every count it shows comes from the same classification.
 type kdsTicketView struct {
 	*ent.KDSTicket
-	OrderSource  string `json:"order_source"`
-	Channel      string `json:"channel"`
-	OrderLabel   string `json:"order_label,omitempty"`
-	OrderNotes   string `json:"order_notes,omitempty"`
-	CustomerName string `json:"customer_name,omitempty"`
+	// Items hides the stored field, which leaves an empty list out of the JSON: the board reads a list.
+	Items        []map[string]any `json:"items"`
+	OrderSource  string           `json:"order_source"`
+	Channel      string           `json:"channel"`
+	OrderLabel   string           `json:"order_label,omitempty"`
+	OrderNotes   string           `json:"order_notes,omitempty"`
+	CustomerName string           `json:"customer_name,omitempty"`
 	// Job is set for services job orders (printing, garage, laundry): the production board shows
 	// the customer, due date, current stage, brief, attachments and payment position from it.
 	Job *kdsJobView `json:"job,omitempty"`
@@ -90,9 +92,13 @@ func ticketView(t *ent.KDSTicket, o *ent.POSOrder) kdsTicketView {
 	channel := orderchannel.Of(subtype, meta)
 	v := kdsTicketView{
 		KDSTicket:   t,
+		Items:       t.Items,
 		OrderSource: orderchannel.Source(meta),
 		Channel:     string(channel),
 		OrderLabel:  ticketLabel(channel, t.TableReference, subtype, meta),
+	}
+	if v.Items == nil {
+		v.Items = []map[string]any{}
 	}
 	if o == nil {
 		return v
