@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Bengo-Hub/httpware"
@@ -51,7 +52,7 @@ func TestOutletContextForThePlatformOwner(t *testing.T) {
 	ctx := context.Background()
 	own, customer := uuid.New(), uuid.New()
 	outlet := func(tenant uuid.UUID, code string) uuid.UUID {
-		return client.Outlet.Create().SetTenantID(tenant).SetCode(code).SetName(code).SetIsHq(true).SaveX(ctx).ID
+		return client.Outlet.Create().SetTenantID(tenant).SetTenantSlug(strings.ToLower(code)).SetCode(code).SetName(code).SetIsHq(true).SaveX(ctx).ID
 	}
 	home, shop := outlet(own, "HOME"), outlet(customer, "SHOP")
 
