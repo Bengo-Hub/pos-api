@@ -232,14 +232,28 @@ func drawMenuCategoryHeading(pdf *fpdf.Fpdf, img *menuImageFetcher, pal menuPDFP
 }
 
 // drawMenuItemRow renders one item: thumbnail (or placeholder), bold name + muted description,
-// right-aligned KES price, and a hairline separator. Designed to avoid splitting across pages.
+// right-aligned KES price, and a hairline separator. The row grows with a long name or description, so
+// neither is cut, and it never splits across pages.
 func drawMenuItemRow(pdf *fpdf.Fpdf, img *menuImageFetcher, pal menuPDFPalette, leftX, contentW float64, it catalogItemDTO) {
 	const (
 		thumb  = 16.0
-		rowH   = 18.0
 		priceW = 30.0
 		gap    = 4.0
+		nameH  = 5.0
+		descH  = 3.8
 	)
+	bodyX := leftX + thumb + gap
+	bodyW := contentW - thumb - gap - priceW - gap
+
+	name := tr(pdf, it.Name)
+	desc := tr(pdf, strings.TrimSpace(it.Description))
+	pdf.SetFont("Helvetica", "B", 11)
+	bodyH := nameH * float64(max(len(pdf.SplitLines([]byte(name), bodyW)), 1))
+	if desc != "" {
+		pdf.SetFont("Helvetica", "", 8.5)
+		bodyH += descH * float64(len(pdf.SplitLines([]byte(desc), bodyW)))
+	}
+	rowH := max(18.0, bodyH+4)
 
 	// Keep a row together: if it would split, break to a new page first.
 	if pdf.GetY()+rowH > menuPageBottom() {
@@ -256,21 +270,18 @@ func drawMenuItemRow(pdf *fpdf.Fpdf, img *menuImageFetcher, pal menuPDFPalette, 
 		pdf.RoundedRect(leftX, thumbY, thumb, thumb, 1.5, "1234", "F")
 	}
 
-	bodyX := leftX + thumb + gap
-	bodyW := contentW - thumb - gap - priceW - gap
-
 	// Name (bold).
 	pdf.SetXY(bodyX, y+2.0)
 	pdf.SetFont("Helvetica", "B", 11)
 	pdf.SetTextColor(pal.navy.r, pal.navy.g, pal.navy.b)
-	pdf.CellFormat(bodyW, 5.0, tr(pdf, it.Name), "", 2, "L", false, 0, "")
+	pdf.MultiCell(bodyW, nameH, name, "", "L", false)
 
-	// Description (muted, wrapped, max 2 lines).
-	if d := strings.TrimSpace(it.Description); d != "" {
+	// Description (muted, wrapped).
+	if desc != "" {
 		pdf.SetFont("Helvetica", "", 8.5)
 		pdf.SetTextColor(pal.muted.r, pal.muted.g, pal.muted.b)
 		pdf.SetX(bodyX)
-		pdf.MultiCell(bodyW, 3.8, tr(pdf, clampLines(d, 160)), "", "L", false)
+		pdf.MultiCell(bodyW, descH, desc, "", "L", false)
 	}
 
 	// Price (right-aligned, vertically centred on the row).
@@ -303,12 +314,4 @@ func ifBlank(s, def string) string {
 		return def
 	}
 	return s
-}
-
-// clampLines hard-truncates a description so a long blurb cannot blow out the row height.
-func clampLines(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	return strings.TrimSpace(s[:max-1]) + "…"
 }

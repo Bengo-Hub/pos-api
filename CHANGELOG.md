@@ -4,6 +4,11 @@ Changes to the POS Service are documented here following [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Changed (2027-01-02 - Reports and receipts cut nothing)
+- The report documents use the shared report engine `github.com/Bengo-Hub/reports` instead of a copy of it in `internal/modules/docs`. Long names, captions and labels wrap, amounts stay in one piece, accented names print correctly, and `?format=` also takes `xlsx` and `docx`.
+- PDF receipts (thermal and A4) print long item and customer names in full, on as many lines as they need (`layouts/pdf_row.go`). A quantity such as 2.5 is no longer rounded on the roll receipt.
+- The menu PDF prints long dish names and descriptions in full.
+
 ### Changed
 - Standardized API base path to `/api/v1` (previously `/v1`)
 - Standardized Swagger documentation path to `/v1/docs` (previously `/swagger/*`)

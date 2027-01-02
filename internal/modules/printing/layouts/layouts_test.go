@@ -32,10 +32,10 @@ func fixtureReceipt(useCase string) Receipt {
 		VatEnabled: false, PaperWidth: "80mm", ShowLogo: true, ShowProviderFooter: true,
 		UseCase: useCase,
 		// eTIMS fiscal identity (the KRA TIMS Details block).
-		EtimsKraPin:   "P052257611W",
-		EtimsScuID:    "KRACU0300003541",
-		EtimsCuInvNo:  "KRACU0300003541/340368",
-		EtimsRcptSign: "ABC1DEF2GHI3JKL4",
+		EtimsKraPin:    "P052257611W",
+		EtimsScuID:     "KRACU0300003541",
+		EtimsCuInvNo:   "KRACU0300003541/340368",
+		EtimsRcptSign:  "ABC1DEF2GHI3JKL4",
 		EtimsQRCodeURL: "https://etims-sbx.kra.go.ke/common/link/etims/receipt/indexEtimsReceiptData?Data=P052257611W00ABC1DEF2GHI3JKL4",
 		EtimsQRPNG:     "data:image/png;base64,iVBORw0KGgo=",
 		// Mirrors what handlers.newReceiptResponse computes via ReceiptView.FiscalBarcodeValue:
@@ -305,7 +305,7 @@ func TestThermalGridLayout(t *testing.T) {
 }
 
 // Content must not be silently clipped: long item/payment names wrap instead of being
-// ellipsis-truncated on the HTML renderers (a full fix, unlike the fixed-width PDF cells).
+// ellipsis-truncated. pdf_row_test.go checks the same for the PDF renderers.
 func TestLongContentWrapsNotClips(t *testing.T) {
 	rec := fixtureReceipt("retail")
 	rec.Lines = append(rec.Lines, Line{

@@ -1,6 +1,6 @@
 package handlers
 
-import "github.com/bengobox/pos-service/internal/modules/docs"
+import docs "github.com/Bengo-Hub/reports"
 
 // hideProfitColumns removes the last n columns (the profit and margin ones) from a table section,
 // along with each row's and the total row's matching cells. The documents that mix profit into an

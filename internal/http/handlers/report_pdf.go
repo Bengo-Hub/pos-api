@@ -10,6 +10,7 @@ import (
 	"time"
 
 	sharedcache "github.com/Bengo-Hub/cache"
+	docs "github.com/Bengo-Hub/reports"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -24,7 +25,6 @@ import (
 	enttenant "github.com/bengobox/pos-service/internal/ent/tenant"
 	enttender "github.com/bengobox/pos-service/internal/ent/tender"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
-	"github.com/bengobox/pos-service/internal/modules/docs"
 	ordersmod "github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/providerfooter"
 	"github.com/bengobox/pos-service/internal/modules/shifts"
@@ -178,26 +178,30 @@ func (h *ReportPDFHandler) newReport(ctx context.Context, tid uuid.UUID, oid *uu
 	}
 }
 
-// write generates the document in the requested format (?format=pdf|csv, default pdf) and streams
-// it inline with a dated filename.
+// maxChartColumns is how many named columns a chart holds before their names get too narrow to read.
+const maxChartColumns = 6
+
+// namedChart charts one value per name (a server, a category, a station): as columns while the names
+// fit under them, else one row per name.
+func namedChart(title, unit string, bars []docs.Bar) docs.Section {
+	return docs.Section{Kind: docs.SectionChart, Title: title, ValueUnit: unit, Bars: bars, Horizontal: len(bars) > maxChartColumns}
+}
+
+// write generates the document in the requested format (?format=pdf|csv|xlsx|docx, default pdf) and
+// streams it inline with a dated filename.
 func (h *ReportPDFHandler) write(w http.ResponseWriter, r *http.Request, report *docs.Report, baseName string) {
-	format, ferr := docs.FormatFromString(r.URL.Query().Get("format"))
+	format, ferr := docs.ParseFormat(r.URL.Query().Get("format"))
 	if ferr != nil {
 		jsonError(w, ferr.Error(), http.StatusBadRequest)
 		return
 	}
-	svc := &docs.DocumentService{}
-	b, mime, err := svc.Generate(report, format)
+	b, mime, err := docs.Generate(report, format)
 	if err != nil {
 		h.log.Error("generate report document", zap.String("report", baseName), zap.Error(err))
 		jsonError(w, "failed to generate report", http.StatusInternalServerError)
 		return
 	}
-	ext := "pdf"
-	if format == docs.FormatCSV {
-		ext = "csv"
-	}
-	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().In(requestTenantLocation(r, h.db)).Format("2006-01-02"), ext)
+	filename := fmt.Sprintf("%s-%s.%s", baseName, time.Now().In(requestTenantLocation(r, h.db)).Format("2006-01-02"), format.Ext())
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", filename))
 	_, _ = w.Write(b)
@@ -610,7 +614,7 @@ func (h *ReportPDFHandler) SalesByItemType(w http.ResponseWriter, r *http.Reques
 		Pairs: []docs.KV{{Label: "All Item Types", Value: fmtAmount(grandTotal), Bold: true, Rule: true}},
 	})
 	// Chart of each group's amount.
-	sections = append(sections, docs.Section{Kind: docs.SectionChart, Title: "Sales by Item Type", ValueUnit: currency, Bars: bars})
+	sections = append(sections, namedChart("Sales by Item Type", currency, bars))
 
 	report := h.newReport(ctx, tid, oid, "Sales by Item Type", "", from, to, false)
 	report.Currency = currency
@@ -1025,7 +1029,7 @@ func (h *ReportPDFHandler) SalesByStaffPDF(w http.ResponseWriter, r *http.Reques
 				docs.BoldText(fmtAmount(totProfit)),
 			},
 		},
-		{Kind: docs.SectionChart, Title: "Revenue by Server", ValueUnit: currency, Bars: bars},
+		namedChart("Revenue by Server", currency, bars),
 	}
 	if outletmw.ProfitHidden(r.Context()) {
 		report.Cards = withoutProfitCards(report.Cards)

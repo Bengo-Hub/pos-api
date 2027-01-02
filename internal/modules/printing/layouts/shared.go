@@ -132,18 +132,8 @@ func choicesPDF(pdf *fpdf.Fpdf, l Line, width, height float64, border string) {
 	if len(l.Choices) == 0 {
 		return
 	}
-	pdf.MultiCell(width, height, "   "+strings.Join(l.Choices, "\n   "), border, "L", false)
-}
-
-// truncate clamps a string to n bytes with an ellipsis (PDF cell overflow guard).
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	if n <= 1 {
-		return s[:n]
-	}
-	return s[:n-1] + "…"
+	tr := pdf.UnicodeTranslatorFromDescriptor("")
+	pdf.MultiCell(width, height, tr("   "+strings.Join(l.Choices, "\n   ")), border, "L", false)
 }
 
 // headerDuplicatesLocation reports whether a custom receipt-header string just repeats the

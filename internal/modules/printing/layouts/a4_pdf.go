@@ -55,10 +55,11 @@ func renderA4PDF(rec Receipt, brand Brand) ([]byte, error) {
 		name = "RECEIPT"
 	}
 	pdf.SetFont("Helvetica", "B", 18)
-	pdf.MultiCell(contentW, 8, strings.ToUpper(name), "", "C", false)
+	tr := pdf.UnicodeTranslatorFromDescriptor("") // accented names, in the encoding of the built-in fonts
+	pdf.MultiCell(contentW, 8, tr(strings.ToUpper(name)), "", "C", false)
 	if rec.OutletAddress != "" {
 		pdf.SetFont("Helvetica", "", 10)
-		pdf.MultiCell(contentW, 5, strings.ToUpper(rec.OutletAddress), "", "C", false)
+		pdf.MultiCell(contentW, 5, tr(strings.ToUpper(rec.OutletAddress)), "", "C", false)
 	}
 	if rec.OutletPhones != "" {
 		pdf.SetFont("Helvetica", "B", 10)
@@ -77,7 +78,7 @@ func renderA4PDF(rec Receipt, brand Brand) ([]byte, error) {
 	// literally the tenant's own name repeating `name`). Mirrors thermal_pdf.go/a4_html.go.
 	if h := strings.TrimSpace(rec.ReceiptHeader); h != "" && !headerDuplicatesLocation(h, name, rec.OutletName, rec.OutletAddress) {
 		pdf.SetFont("Helvetica", "B", 10)
-		pdf.MultiCell(contentW, 5, h, "", "C", false)
+		pdf.MultiCell(contentW, 5, tr(h), "", "C", false)
 	}
 	pdf.Ln(1)
 	pdf.SetLineWidth(0.4)
@@ -100,11 +101,10 @@ func renderA4PDF(rec Receipt, brand Brand) ([]byte, error) {
 	pdf.CellFormat(custW, 7, billLabel, "1", 0, "L", false, 0, "")
 	pdf.CellFormat(invW, 7, docLabel, "1", 0, "C", false, 0, "")
 	pdf.CellFormat(dateW, 7, "DATE", "1", 1, "C", false, 0, "")
-	pdf.SetFont("Helvetica", "B", 10)
-	pdf.CellFormat(custW, 8, strings.ToUpper(truncate(rec.BillTo, 38)), "1", 0, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.CellFormat(invW, 8, docNumber, "1", 0, "C", false, 0, "")
-	pdf.CellFormat(dateW, 8, shortDateTime(rec.IssuedAt, rec.Timezone), "1", 1, "C", false, 0, "")
+	pdfRow(pdf, "Helvetica", 10, 5, 8, "1",
+		pdfCell{text: strings.ToUpper(rec.BillTo), w: custW, align: "L", style: "B"},
+		pdfCell{text: docNumber, w: invW, align: "C"},
+		pdfCell{text: shortDateTime(rec.IssuedAt, rec.Timezone), w: dateW, align: "C"})
 	if ra := returnAgainstLine(rec); ra != "" {
 		pdf.SetFont("Helvetica", "B", 10)
 		pdf.CellFormat(contentW, 6, ra, "", 1, "L", false, 0, "")
@@ -140,10 +140,11 @@ func renderA4PDF(rec Receipt, brand Brand) ([]byte, error) {
 		if l.TotalPrice == 0 {
 			price, total = "FREE", "FREE"
 		}
-		pdf.CellFormat(itemW, 7, strings.ToUpper(truncate(lineName, 42)), "1", 0, "L", false, 0, "")
-		pdf.CellFormat(qtyW, 7, fmt.Sprintf("%g", l.Quantity), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(priceW, 7, price, "1", 0, "R", false, 0, "")
-		pdf.CellFormat(subW, 7, total, "1", 1, "R", false, 0, "")
+		pdfRow(pdf, "Helvetica", 10, 5, 7, "1",
+			pdfCell{text: strings.ToUpper(lineName), w: itemW, align: "L"},
+			pdfCell{text: fmt.Sprintf("%g", l.Quantity), w: qtyW, align: "C"},
+			pdfCell{text: price, w: priceW, align: "R"},
+			pdfCell{text: total, w: subW, align: "R"})
 		choicesPDF(pdf, l, contentW, 5, "1")
 	}
 	pdf.Ln(2)

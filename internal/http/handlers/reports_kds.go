@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -16,7 +17,6 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
-	"github.com/bengobox/pos-service/internal/modules/docs"
 	"github.com/bengobox/pos-service/internal/modules/kdsroute"
 )
 
@@ -288,7 +288,7 @@ func (h *ReportPDFHandler) SalesByKDSStationDoc(w http.ResponseWriter, r *http.R
 			Rows:  tableRows,
 			Total: []docs.Cell{docs.BoldText("Report Total"), docs.Text(""), docs.Text(""), docs.BoldText(fmtAmount(grandRevenue))},
 		},
-		{Kind: docs.SectionChart, Title: "Revenue by Station", ValueUnit: currency, Bars: bars},
+		namedChart("Revenue by Station", currency, bars),
 	}
 	h.write(w, r, report, "sales-by-kds-station")
 }

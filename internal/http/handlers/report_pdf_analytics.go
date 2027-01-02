@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	docs "github.com/Bengo-Hub/reports"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -14,7 +15,6 @@ import (
 	entkdsstation "github.com/bengobox/pos-service/internal/ent/kdsstation"
 	"github.com/bengobox/pos-service/internal/ent/posorder"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
-	"github.com/bengobox/pos-service/internal/modules/docs"
 )
 
 // This file adds branded PDF/CSV document endpoints (via ReportPDFHandler.write, which already
@@ -242,7 +242,7 @@ func (h *ReportPDFHandler) SalesByCategoryDoc(w http.ResponseWriter, r *http.Req
 			Rows:    rows,
 			Total:   []docs.Cell{docs.BoldText("Total"), docs.BoldText(fmtQty(totalQty)), docs.BoldText(fmtAmount(totalRevenue))},
 		},
-		{Kind: docs.SectionChart, Title: "Revenue by Category", ValueUnit: currency, Bars: bars},
+		namedChart("Revenue by Category", currency, bars),
 	}
 	h.write(w, r, report, "sales-by-category")
 }
@@ -443,7 +443,7 @@ func (h *ReportPDFHandler) ProductMixDoc(w http.ResponseWriter, r *http.Request)
 			Rows:    toTableRows(list),
 			Total:   []docs.Cell{docs.BoldText("Total"), docs.BoldText(fmtQty(totalQty)), docs.BoldText(fmtAmount(totalRevenue))},
 		},
-		{Kind: docs.SectionChart, Title: "Top Products by Revenue", ValueUnit: currency, Bars: toBars(list, 20)},
+		namedChart("Top Products by Revenue", currency, toBars(list, 20)),
 	}
 
 	// Category breakdown — one chart summarizing every category's revenue, then a table of every
@@ -451,7 +451,7 @@ func (h *ReportPDFHandler) ProductMixDoc(w http.ResponseWriter, r *http.Request)
 	categoryTotals := sortedRows(byCategory)
 	if len(categoryTotals) > 0 {
 		report.Sections = append(report.Sections,
-			docs.Section{Kind: docs.SectionChart, Title: "Revenue by Category", ValueUnit: currency, Bars: toBars(categoryTotals, 0)})
+			namedChart("Revenue by Category", currency, toBars(categoryTotals, 0)))
 		for _, cat := range categoryTotals {
 			items := sortedRows(itemsByCategory[cat.name])
 			report.Sections = append(report.Sections, docs.Section{
@@ -468,7 +468,7 @@ func (h *ReportPDFHandler) ProductMixDoc(w http.ResponseWriter, r *http.Request)
 	stationTotals := sortedRows(byStation)
 	if len(stationTotals) > 0 {
 		report.Sections = append(report.Sections,
-			docs.Section{Kind: docs.SectionChart, Title: "Revenue by KDS Station", ValueUnit: currency, Bars: toBars(stationTotals, 0)})
+			namedChart("Revenue by KDS Station", currency, toBars(stationTotals, 0)))
 		for _, st := range stationTotals {
 			items := sortedRows(itemsByStation[st.name])
 			report.Sections = append(report.Sections, docs.Section{
@@ -611,7 +611,7 @@ func (h *ReportPDFHandler) VoidSummaryDoc(w http.ResponseWriter, r *http.Request
 			Rows:  rows,
 			Total: []docs.Cell{docs.BoldText("Total"), docs.BoldText(strconv.Itoa(totalVoids)), docs.BoldText(fmtAmount(totalAmount)), docs.Text("")},
 		},
-		{Kind: docs.SectionChart, Title: "Void Count by Staff", Bars: bars},
+		namedChart("Void Count by Staff", "", bars),
 	}
 	h.write(w, r, report, "void-summary")
 }

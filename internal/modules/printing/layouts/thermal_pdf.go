@@ -20,12 +20,6 @@ func thermalPDFFont(layout string) string {
 	return "Helvetica"
 }
 
-// thermalItemNameWidth is the practical (not hard) truncation limit for an item name on the
-// receipt-roll PDF, proportioned to the ~72mm content width at 9pt Helvetica/Courier — wide
-// enough that ordinary item names never clip; only pathologically long names still ellipsize
-// (fpdf CellFormat is a fixed single-line cell with no wrap, so SOME limit is unavoidable).
-const thermalItemNameWidth = 34
-
 // renderThermalPDF renders the receipt-roll layout as a real PDF on an 80mm-wide strip,
 // applying tenant branding (logo). Mirrors renderThermalHTML.
 //
@@ -55,15 +49,13 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 
 	moneyLine := func(v float64) string { return money(rec.Currency, v) }
 
+	tr := pdf.UnicodeTranslatorFromDescriptor("") // accented names, in the encoding of the built-in fonts
 	center := func(s string, style string, size float64) {
 		pdf.SetFont(font, style, size)
-		pdf.MultiCell(contentW, size*0.5+1.0, s, "", "C", false)
+		pdf.MultiCell(contentW, size*0.5+1.0, tr(s), "", "C", false)
 	}
 	line := func(label, value string, style string, size float64) {
-		pdf.SetFont(font, style, size)
-		half := contentW / 2
-		pdf.CellFormat(half, size*0.5+1.0, label, "", 0, "L", false, 0, "")
-		pdf.CellFormat(half, size*0.5+1.0, value, "", 1, "R", false, 0, "")
+		pdfPair(pdf, font, style, size, size*0.5+1.0, contentW, "", label, value)
 	}
 	hr := func() {
 		y := pdf.GetY() + 0.5
@@ -146,8 +138,9 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 		if billTo == "" {
 			billTo = "Walk-in customer"
 		}
-		pdf.CellFormat(half, 5.5, truncate(billTo, 20), "1", 0, "L", false, 0, "")
-		pdf.CellFormat(half, 5.5, rec.ReceiptNumber, "1", 1, "C", false, 0, "")
+		pdfRow(pdf, font, 8, 4, 5.5, "1",
+			pdfCell{text: billTo, w: half, align: "L"},
+			pdfCell{text: rec.ReceiptNumber, w: half, align: "C"})
 		if ra := returnAgainstLine(rec); ra != "" {
 			center(ra, "", 8)
 		}
@@ -207,10 +200,11 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 			if l.TotalPrice == 0 {
 				price, total = "FREE", "FREE"
 			}
-			pdf.CellFormat(itemW, 5, truncate(name, 20), "1", 0, "L", false, 0, "")
-			pdf.CellFormat(qtyW, 5, fmt.Sprintf("%g", l.Quantity), "1", 0, "C", false, 0, "")
-			pdf.CellFormat(priceW, 5, price, "1", 0, "R", false, 0, "")
-			pdf.CellFormat(totW, 5, total, "1", 1, "R", false, 0, "")
+			pdfRow(pdf, font, 8, 4, 5, "1",
+				pdfCell{text: name, w: itemW, align: "L"},
+				pdfCell{text: fmt.Sprintf("%g", l.Quantity), w: qtyW, align: "C"},
+				pdfCell{text: price, w: priceW, align: "R"},
+				pdfCell{text: total, w: totW, align: "R"})
 			choicesPDF(pdf, l, contentW, 4, "1")
 		}
 		pdf.Ln(1)
@@ -229,9 +223,10 @@ func renderThermalPDF(rec Receipt, brand Brand, layout string) ([]byte, error) {
 			if l.TotalPrice == 0 {
 				total = "FREE"
 			}
-			pdf.CellFormat(contentW*0.5, 4, truncate(name, thermalItemNameWidth), "", 0, "L", false, 0, "")
-			pdf.CellFormat(contentW*0.2, 4, fmt.Sprintf("%.0f", l.Quantity), "", 0, "R", false, 0, "")
-			pdf.CellFormat(contentW*0.3, 4, total, "", 1, "R", false, 0, "")
+			pdfRow(pdf, font, 9, 4, 4, "",
+				pdfCell{text: name, w: contentW * 0.5, align: "L"},
+				pdfCell{text: fmt.Sprintf("%g", l.Quantity), w: contentW * 0.2, align: "R"},
+				pdfCell{text: total, w: contentW * 0.3, align: "R"})
 			// Qty × unit-price sub-line on EVERY item (always visible, not just multi-qty).
 			pdf.SetFont(font, "", 7.5)
 			choicesPDF(pdf, l, contentW, 3.5, "")

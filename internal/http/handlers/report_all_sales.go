@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Bengo-Hub/httpware"
+	docs "github.com/Bengo-Hub/reports"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -23,7 +24,6 @@ import (
 	"github.com/bengobox/pos-service/internal/ent/predicate"
 	"github.com/bengobox/pos-service/internal/ent/tender"
 	outletmw "github.com/bengobox/pos-service/internal/http/middleware"
-	"github.com/bengobox/pos-service/internal/modules/docs"
 	"github.com/bengobox/pos-service/internal/modules/orders"
 	"github.com/bengobox/pos-service/internal/modules/outletpolicy"
 )

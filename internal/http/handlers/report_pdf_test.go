@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bengobox/pos-service/internal/modules/docs"
+	docs "github.com/Bengo-Hub/reports"
 )
 
 // buildSampleReports assembles one docs.Report per report handler using the SAME section shapes the
@@ -104,11 +104,10 @@ func buildSampleReports() map[string]*docs.Report {
 }
 
 func TestReportPDFHandlersGeneratePDF(t *testing.T) {
-	svc := &docs.DocumentService{}
 	for name, rep := range buildSampleReports() {
 		rep := rep
 		t.Run(name, func(t *testing.T) {
-			b, mime, err := svc.Generate(rep, docs.FormatPDF)
+			b, mime, err := docs.Generate(rep, docs.FormatPDF)
 			if err != nil {
 				t.Fatalf("%s: generate pdf: %v", name, err)
 			}
@@ -122,7 +121,7 @@ func TestReportPDFHandlersGeneratePDF(t *testing.T) {
 				t.Fatalf("%s: PDF suspiciously small: %d bytes", name, len(b))
 			}
 			// CSV must also render for the ?format=csv path.
-			c, _, cerr := svc.Generate(rep, docs.FormatCSV)
+			c, _, cerr := docs.Generate(rep, docs.FormatCSV)
 			if cerr != nil {
 				t.Fatalf("%s: generate csv: %v", name, cerr)
 			}

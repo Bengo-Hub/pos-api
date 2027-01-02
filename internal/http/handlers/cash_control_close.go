@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/Bengo-Hub/httpware"
+	docs "github.com/Bengo-Hub/reports"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/modules/cashcontrol"
-	"github.com/bengobox/pos-service/internal/modules/docs"
 )
 
 // Close-of-day deposit instruction (C10) and variance reason codes (C6), shared by the drawer,
