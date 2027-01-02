@@ -890,6 +890,8 @@ func seedRBACRoles(ctx context.Context, client *ent.Client) error {
 			permissions: []string{
 				"pos.orders.view", "pos.catalog.view",
 				"pos.kds.view", "pos.kds.change",
+				// pos-ui starts the kitchen's shift by itself at sign-in.
+				"pos.sessions.add", "pos.sessions.view_own",
 			},
 		},
 		{
@@ -899,6 +901,8 @@ func seedRBACRoles(ctx context.Context, client *ent.Client) error {
 			permissions: []string{
 				"pos.orders.view", "pos.catalog.view",
 				"pos.kds.view", "pos.kds.change",
+				// Same as the kitchen: the shift starts by itself at sign-in.
+				"pos.sessions.add", "pos.sessions.view_own",
 			},
 		},
 		{
