@@ -55,6 +55,12 @@ func OutletContextMiddleware(client *ent.Client, log *zap.Logger) func(http.Hand
 				if id, err := uuid.Parse(claims.TenantID); err == nil {
 					tenantID = id
 				}
+				// The platform owner works in the company the page names (TenantV2), not in their own.
+				if claims.IsPlatformOwner {
+					if id, err := uuid.Parse(httpware.GetTenantID(ctx)); err == nil {
+						tenantID = id
+					}
+				}
 			}
 			if tenantID == uuid.Nil {
 				next.ServeHTTP(w, r)
