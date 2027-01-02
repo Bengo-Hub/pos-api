@@ -109,6 +109,8 @@ var validTransitions = map[string][]string{
 
 // CreateOrderRequest holds the input for creating a POS order.
 type CreateOrderRequest struct {
+	// Timer notes how long the steps of the save take; nil when the caller does not measure.
+	Timer      *StepTimer
 	TenantID   uuid.UUID
 	TenantSlug string // used for treasury S2S tax lookups
 	OutletID   uuid.UUID
@@ -878,6 +880,8 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 		orderNumber = s.GenerateOrderNumberCtx(ctx, req.TenantID)
 	}
 
+	req.Timer.Mark("number")
+
 	// Non-billable / complimentary lines (free accompaniments like ugali, supplies like
 	// packaging — flagged by the catalog) are NEVER charged, even if a client sends a
 	// price: force them to zero before totals/tax so the payable can't include them.
@@ -892,6 +896,7 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 	// Variant children (size, colour) get the server's metadata.variant snapshot; the line's
 	// own SKU already drives stock, cost, tax and eTIMS.
 	s.StampLineVariants(ctx, req.TenantID, req.Lines)
+	req.Timer.Mark("variants")
 
 	discount := decimal.NewFromFloat(req.DiscountAmount)
 	// Auto-apply the best happy-hour / negotiated-meal discount (scope-enforced) on top of any
@@ -935,12 +940,14 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 			}
 		}
 	}
+	req.Timer.Mark("promotions")
 	// Resolve every line's tax BEFORE computing totals so the order header and its lines can
 	// never disagree — the historical flat-16%-on-top header math made every sale under a
 	// tax-inclusive tenant "partially paid" by exactly the phantom tax.
 	lineTaxes := s.ResolveLineTaxes(ctx, req.TenantID, req.TenantSlug, req.Lines, s.OutletFallbackTax(ctx, req.OutletID))
 	orderTax := decimal.NewFromFloat(req.OrderTaxAmount)
 	totals := s.calculateTotalsWithTaxes(s.roundOff(ctx, req.TenantID, req.TenantSlug), req.Lines, lineTaxes, discount, sumCharges(req.Charges), orderTax)
+	req.Timer.Mark("tax")
 
 	// Resolve order subtype, defaulting to dine_in. "draft" is a status, not a subtype —
 	// the Save-as-Draft flows send it here, so normalize it to retail (retail orders start
@@ -1019,6 +1026,7 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 	if orderTax.IsPositive() {
 		meta["order_tax"] = map[string]any{"amount": orderTax.InexactFloat64()}
 	}
+	req.Timer.Mark("table")
 
 	tx, err := s.client.Tx(ctx)
 	if err != nil {
@@ -1217,6 +1225,7 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 	if err = tx.Commit(); err != nil {
 		return nil, fmt.Errorf("orders: commit: %w", err)
 	}
+	req.Timer.Mark("save")
 
 	// Seat the order at its table on the server, so an order synced from an offline queue lands on
 	// the table exactly like one placed online. Seat is idempotent, so the till's own assign call
@@ -1255,12 +1264,15 @@ func (s *Service) CreateOrder(ctx context.Context, req CreateOrderRequest) (*ent
 		})
 	}
 
+	req.Timer.Mark("reload")
+
 	// A live order goes to its boards and printers now; an order held for acceptance goes when it
 	// is accepted (ReleaseHeldOrder). Printing is queued for the outlet's Local Print Agent so the
 	// till never blocks on it.
 	if !req.HoldForAcceptance {
 		s.routeNewOrder(ctx, req.TenantID, result, workflow)
 	}
+	req.Timer.Mark("kitchen")
 
 	return result, nil
 }

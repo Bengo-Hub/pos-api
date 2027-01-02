@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	serviceclient "github.com/Bengo-Hub/shared-service-client"
@@ -48,7 +49,12 @@ type Client struct {
 	// direct client here preserves that one caller-visible status code exactly, mirroring the
 	// same dual-transport pattern already used in erp-api's platform/treasury client.go.
 	httpc *http.Client
+	// active remembers until when a tenant's plan counts as active, see IsSubscriptionActive.
+	active sync.Map // tenant id (string) -> time.Time
 }
+
+// activeFor is how long a yes of IsSubscriptionActive is reused.
+const activeFor = time.Minute
 
 // NewClient creates a new subscriptions service client.
 func NewClient(cfg Config, log *zap.Logger) *Client {
@@ -77,7 +83,12 @@ func (c *Client) authHeaders(tenantID, bearerToken string) map[string]string {
 // IsSubscriptionActive returns true if the tenant has an active subscription.
 // Uses the S2S tenant-scoped endpoint so callers don't need to pass a user JWT.
 // Fails open (returns true) on network errors to avoid blocking service on subscriptions-api downtime.
+// Every sale asks this, so a yes is kept for a minute. A no is asked again each time: a company that
+// has just paid sells again at once.
 func (c *Client) IsSubscriptionActive(ctx context.Context, tenantID, tenantSlug, bearerToken string) bool {
+	if until, ok := c.active.Load(tenantID); ok && time.Now().Before(until.(time.Time)) {
+		return true
+	}
 	// Use the S2S tenant-scoped path — subscriptions-api resolves tenant from URL param,
 	// not from JWT claims, so API-key auth works correctly without a user JWT in context.
 	resp, err := c.sc.Get(ctx, fmt.Sprintf("/api/v1/tenants/%s/subscription?include_usage=false", tenantID), c.authHeaders(tenantID, bearerToken))
@@ -94,7 +105,11 @@ func (c *Client) IsSubscriptionActive(ctx context.Context, tenantID, tenantSlug,
 	if err := resp.DecodeJSON(&sub); err != nil {
 		return true // fail open
 	}
-	return sub.IsActive()
+	if !sub.IsActive() {
+		return false
+	}
+	c.active.Store(tenantID, time.Now().Add(activeFor))
+	return true
 }
 
 // planLimitsResponse is the partial shape of GET /api/v1/tenants/{id}/subscription

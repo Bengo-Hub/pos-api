@@ -52,6 +52,7 @@ func TestOutletContextForThePlatformOwner(t *testing.T) {
 	ctx := context.Background()
 	own, customer := uuid.New(), uuid.New()
 	outlet := func(tenant uuid.UUID, code string) uuid.UUID {
+		client.Tenant.Create().SetID(tenant).SetName(code).SetSlug(strings.ToLower(code)).SaveX(ctx)
 		return client.Outlet.Create().SetTenantID(tenant).SetTenantSlug(strings.ToLower(code)).SetCode(code).SetName(code).SetIsHq(true).SaveX(ctx).ID
 	}
 	home, shop := outlet(own, "HOME"), outlet(customer, "SHOP")

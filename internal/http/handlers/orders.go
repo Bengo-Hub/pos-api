@@ -1011,6 +1011,8 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	timer := orders.NewStepTimer()
+
 	// Subscription enforcement: skip for platform owners, block expired tenants.
 	if !httpware.IsPlatformOwner(r.Context()) && h.subsClient != nil {
 		bearerToken := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -1023,12 +1025,15 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	timer.Mark("plan")
 
 	var input createOrderInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+	// Asked now and read further down, so the sale does not stand still for the answer.
+	saleLimit := h.askSaleLimit(r, tid, input.ClientReference)
 
 	// Backdate-at-entry (admin/manager only) — checked here, before any other work, so a caller
 	// without pos.orders.manage gets a clear 403 rather than having their explicit input silently
@@ -1384,9 +1389,12 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	// at its limit. Nothing is counted here; subscriptions-api counts the sale when it completes
 	// (pos.sale.finalized), so drafts and open orders never use up the allowance. The orders
 	// limit (max_orders_per_month) meters online ordering only, never till sales (2026-11-12).
-	if h.orderLimitReached(w, r, tid, input) {
+	timer.Mark("checks")
+	if dec := <-saleLimit; !dec.Allowed {
+		writeSaleLimitReached(w, dec)
 		return
 	}
+	timer.Mark("limit")
 
 	if promoID, perr := uuid.Parse(input.PromotionID); perr == nil && h.promoSvc != nil {
 		if rejectReason := h.reserveOrderPromotion(r.Context(), tid, promoID, input, lines); rejectReason != "" {
@@ -1432,6 +1440,7 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		Charges:          input.Charges,
 		Source:           input.Source,
 		BusinessDate:     input.BusinessDate,
+		Timer:            timer,
 	})
 	if err != nil {
 		if errors.Is(err, orders.ErrInvalidOrderSubtype) {
@@ -1481,35 +1490,46 @@ func (h *POSOrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			h.recordOfflineSync(r.Context(), order, syncUserID, offlineBlock)
 		}
 	}
+	timer.Mark("after")
+	timer.LogIfSlow(h.log, "slow order", slowOrder,
+		zap.String("tenant_id", tenantID), zap.String("order_id", order.ID.String()), zap.Int("lines", len(lines)))
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(order)
 }
 
-// orderLimitReached refuses a new sale when the tenant is at its metered order limit, writing
-// the 402 limit-reached body pos-ui turns into the extra-usage modal. Platform owners,
-// gating-exempt tokens and an offline re-sync of an order that already exists are never
-// refused; subscriptions-api errors fail open.
-func (h *POSOrderHandler) orderLimitReached(w http.ResponseWriter, r *http.Request, tid uuid.UUID, input createOrderInput) bool {
-	if h.subsClient == nil || httpware.IsPlatformOwner(r.Context()) {
-		return false
+// slowOrder is how long posting a sale may take before its steps are logged.
+const slowOrder = 700 * time.Millisecond
+
+// askSaleLimit asks in the background whether the tenant may make one more sale this month. Platform
+// owners, gating-exempt tokens and an offline re-sync of an order that already exists are always
+// allowed; subscriptions-api errors fail open.
+func (h *POSOrderHandler) askSaleLimit(r *http.Request, tid uuid.UUID, clientReference string) <-chan subscriptions.UsageDecision {
+	answer := make(chan subscriptions.UsageDecision, 1)
+	ctx := r.Context()
+	claims, ok := authclient.ClaimsFromContext(ctx)
+	if h.subsClient == nil || httpware.IsPlatformOwner(ctx) || (ok && claims.IsGatingExempt()) {
+		answer <- subscriptions.UsageDecision{Allowed: true}
+		return answer
 	}
-	if claims, ok := authclient.ClaimsFromContext(r.Context()); ok && claims.IsGatingExempt() {
-		return false
-	}
-	if input.ClientReference != "" {
-		exists, err := h.client.POSOrder.Query().
-			Where(posorder.TenantID(tid), posorder.ClientReference(input.ClientReference)).
-			Exist(r.Context())
-		if err == nil && exists {
-			return false // replayed sync: CreateOrder returns the existing order
+	go func() {
+		if clientReference != "" {
+			exists, err := h.client.POSOrder.Query().
+				Where(posorder.TenantID(tid), posorder.ClientReference(clientReference)).
+				Exist(ctx)
+			if err == nil && exists {
+				answer <- subscriptions.UsageDecision{Allowed: true} // replayed sync: CreateOrder returns the existing order
+				return
+			}
 		}
-	}
-	dec := h.subsClient.CheckUsage(r.Context(), tid.String(), subscriptions.MetricTransactions, 1)
-	if dec.Allowed {
-		return false
-	}
+		answer <- h.subsClient.CheckUsage(ctx, tid.String(), subscriptions.MetricTransactions, 1)
+	}()
+	return answer
+}
+
+// writeSaleLimitReached refuses a sale with the 402 body pos-ui turns into the extra-usage window.
+func writeSaleLimitReached(w http.ResponseWriter, dec subscriptions.UsageDecision) {
 	status := dec.Status
 	if status == 0 {
 		status = http.StatusPaymentRequired
@@ -1517,7 +1537,6 @@ func (h *POSOrderHandler) orderLimitReached(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(dec.Body)
-	return true
 }
 
 // autoAssignFacilityBookingsForOrder is the "ring up + auto-assign" side effect of a completed

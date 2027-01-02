@@ -13,12 +13,12 @@ import (
 
 	"github.com/bengobox/pos-service/internal/ent"
 	"github.com/bengobox/pos-service/internal/ent/outlet"
+	"github.com/bengobox/pos-service/internal/ent/posuserroleassignment"
 	"github.com/bengobox/pos-service/internal/ent/predicate"
 	"github.com/bengobox/pos-service/internal/ent/staffmember"
 	"github.com/bengobox/pos-service/internal/ent/staffoutlet"
 	"github.com/bengobox/pos-service/internal/ent/tenant"
 	"github.com/bengobox/pos-service/internal/ent/user"
-	"github.com/bengobox/pos-service/internal/ent/posuserroleassignment"
 	"github.com/bengobox/pos-service/internal/ent/userposrole"
 	"github.com/bengobox/pos-service/internal/posrole"
 )
@@ -492,6 +492,8 @@ func (h *AuthEventHandler) handleUserPINSet(ctx context.Context, evt *sharedeven
 	// pre-compute and store pin_fast_hash (user-scoped) for the direct-auth endpoint.
 	if rawPin, _ := evt.Payload["pin"].(string); rawPin != "" {
 		upd = upd.SetPinFastHash(staffPinFastHash(existing.TenantID, existing.UserID, rawPin))
+	} else {
+		upd = upd.ClearPinFastHash() // it belongs to the old PIN; the next sign-in stores the new one
 	}
 	// Always update role from the event payload. This corrects stale role assignments
 	// (e.g. "cashier" set by old events that lacked a roles field) every time the PIN

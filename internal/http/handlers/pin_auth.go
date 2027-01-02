@@ -52,6 +52,32 @@ func pinFastHash(tenantID, userID uuid.UUID, pin string) string {
 	return fmt.Sprintf("%x", h)
 }
 
+// staffByPIN finds whose PIN was typed. bcrypt is slow on purpose, so comparing the PIN with every
+// person in turn kept a team of thirteen waiting over a second at each sign-in. The stored
+// fingerprint points at the person first and bcrypt only confirms it. A fingerprint that is missing
+// or out of date costs the full round over everybody, never a wrong answer.
+func staffByPIN(candidates []*ent.StaffMember, tid uuid.UUID, pin string) *ent.StaffMember {
+	confirmed := func(c *ent.StaffMember) bool {
+		return c.PinHash != nil && bcrypt.CompareHashAndPassword([]byte(*c.PinHash), []byte(pin)) == nil
+	}
+	var asked *ent.StaffMember
+	for _, c := range candidates {
+		if c.PinFastHash != nil && *c.PinFastHash == pinFastHash(tid, c.UserID, pin) {
+			if confirmed(c) {
+				return c
+			}
+			asked = c
+			break
+		}
+	}
+	for _, c := range candidates {
+		if c != asked && confirmed(c) {
+			return c
+		}
+	}
+	return nil
+}
+
 // outletStaffScope narrows a staff query to the people who belong on one outlet's PIN login:
 // staff assigned to that outlet (plus the admin-level roles that may sign in anywhere, the same
 // rule IdentifyByPIN applies), in the roles the outlet's use case and service profile use
@@ -147,16 +173,28 @@ func NewPINAuthHandler(log *zap.Logger, client *ent.Client, jwtSecret []byte, su
 	}
 }
 
-// applyOutletLimit carries a limited manager's outlets from auth-api into the PIN token and returns
-// the outlet the session opens on: the one asked for when they hold it, else the first they hold.
-// When auth cannot be reached the login carries on without a limit, so an outage never locks the till.
-func (h *PINAuthHandler) applyOutletLimit(ctx context.Context, tid uuid.UUID, member *ent.StaffMember, outletID uuid.UUID, subEnt *terminalEntitlements) uuid.UUID {
-	limit, err := authclient.MemberOutletLimit(ctx, h.authURL, h.internalKey, tid.String(), member.UserID.String())
-	if err != nil {
-		h.log.Warn("pin login: outlet limit lookup failed", zap.Error(err))
-		return outletID
-	}
-	subEnt.OutletIDs = limit
+// openSession gathers what a PIN token carries: the plan (subscriptions-api) and a limited manager's
+// outlets (auth-api), asked side by side because the person is waiting at the till. It also returns
+// the outlet the session opens on.
+func (h *PINAuthHandler) openSession(ctx context.Context, tid uuid.UUID, member *ent.StaffMember, outletID uuid.UUID) (terminalEntitlements, uuid.UUID) {
+	held := make(chan []string, 1)
+	go func() {
+		limit, err := authclient.MemberOutletLimit(ctx, h.authURL, h.internalKey, tid.String(), member.UserID.String())
+		if err != nil {
+			// The login carries on without a limit, so an outage never locks the till.
+			h.log.Warn("pin login: outlet limit lookup failed", zap.Error(err))
+			limit = nil
+		}
+		held <- limit
+	}()
+	subEnt := h.sessionEntitlements(ctx, tid, member)
+	subEnt.OutletIDs = <-held
+	return subEnt, outletWithinLimit(outletID, subEnt.OutletIDs)
+}
+
+// outletWithinLimit is the outlet a session opens on: the one asked for when the person holds it or
+// has no limit, else the first they hold.
+func outletWithinLimit(outletID uuid.UUID, limit []string) uuid.UUID {
 	if len(limit) == 0 {
 		return outletID
 	}
@@ -328,11 +366,16 @@ func isSSOPlatformOwner(claims *authclient.Claims) bool {
 //
 // Returns handled=true only when it already wrote the override-PIN success response.
 func (h *PINAuthHandler) checkMaintenanceGate(w http.ResponseWriter, r *http.Request, tid uuid.UUID, pin, outletIDStr string) (handled bool) {
-	if h.platformRepairPINHash == "" || bcrypt.CompareHashAndPassword([]byte(h.platformRepairPINHash), []byte(pin)) != nil {
+	if h.platformRepairPINHash == "" {
 		return false
 	}
+	// The cheap question first: bcrypt is slow on purpose and nearly every login is at a company that
+	// is not under maintenance.
 	t, err := h.client.Tenant.Get(r.Context(), tid)
 	if err != nil || !outletmw.UnderMaintenance(t, time.Now()) {
+		return false
+	}
+	if bcrypt.CompareHashAndPassword([]byte(h.platformRepairPINHash), []byte(pin)) != nil {
 		return false
 	}
 
@@ -481,8 +524,7 @@ func (h *PINAuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	// Resolve subscription entitlements + bypass flags so the terminal JWT gates exactly like an
 	// SSO session. Demo comes from the demo slug, gating exemption from subscriptions-api's
 	// sub_exempt, and platform owner only for a platform admin on the platform tenant.
-	subEnt := h.sessionEntitlements(r.Context(), tid, member)
-	sessionOutletID = h.applyOutletLimit(r.Context(), tid, member, sessionOutletID, &subEnt)
+	subEnt, sessionOutletID := h.openSession(r.Context(), tid, member, sessionOutletID)
 
 	// Issue a short-lived terminal JWT (4 hours)
 	token, permissions, err := issueTerminalJWT(member, tid, sessionOutletID, h.jwtSecret, h.client, r.Context(), subEnt)
@@ -941,23 +983,9 @@ func (h *PINAuthHandler) IdentifyByPIN(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	var member *ent.StaffMember
-	for _, c := range candidates {
-		if bcrypt.CompareHashAndPassword([]byte(*c.PinHash), []byte(input.PIN)) == nil {
-			member = c
-			// Backfill pin_fast_hash (user-scoped) for the direct-auth endpoint.
-			fastHash := pinFastHash(tid, c.UserID, input.PIN)
-			_ = h.client.StaffMember.UpdateOne(c).SetPinFastHash(fastHash).Exec(r.Context())
-			break
-		}
-	}
+	member := staffByPIN(candidates, tid, input.PIN)
 	if member == nil {
 		h.recordPINFailedAttempt(r.Context(), tid, nil, outletID, "pin_identify")
-		jsonError(w, "invalid credentials", http.StatusUnauthorized)
-		return
-	}
-
-	if member.PinHash == nil {
 		jsonError(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
@@ -969,23 +997,15 @@ func (h *PINAuthHandler) IdentifyByPIN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bcrypt verify (primary on fast-hash path, redundant but kept for defence-in-depth)
-	if err := bcrypt.CompareHashAndPassword([]byte(*member.PinHash), []byte(input.PIN)); err != nil {
-		h.recordPINFailure(r.Context(), member)
-		h.recordPINFailedAttempt(r.Context(), tid, member, outletID, "pin_identify")
-		jsonError(w, "invalid credentials", http.StatusUnauthorized)
-		return
-	}
-
-	// Reset failed attempts on success
+	// Reset failed attempts on success, and keep the fingerprint staffByPIN looks at first.
 	_ = h.client.StaffMember.UpdateOne(member).
 		SetPinFailedAttempts(0).
 		ClearPinLockedUntil().
+		SetPinFastHash(pinFastHash(tid, member.UserID, input.PIN)).
 		Exec(r.Context())
 
 	// Issue terminal JWT — same shape as Login (carry subscription entitlements + bypass).
-	subEnt := h.sessionEntitlements(r.Context(), tid, member)
-	outletID = h.applyOutletLimit(r.Context(), tid, member, outletID, &subEnt)
+	subEnt, outletID := h.openSession(r.Context(), tid, member, outletID)
 	token, permissions, err := issueTerminalJWT(member, tid, outletID, h.jwtSecret, h.client, r.Context(), subEnt)
 	if err != nil {
 		h.log.Error("failed to issue terminal JWT", zap.Error(err))

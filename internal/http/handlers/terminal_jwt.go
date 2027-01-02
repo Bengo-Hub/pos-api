@@ -86,7 +86,7 @@ type terminalClaims struct {
 // subscriptions client); issueTerminalJWT stays decoupled from the HTTP layer.
 type terminalEntitlements struct {
 	TenantSlug      string
-	OutletIDs       []string // from auth-api, see PINAuthHandler.applyOutletLimit
+	OutletIDs       []string // from auth-api, see PINAuthHandler.openSession
 	IsPlatformOwner bool
 	IsDemo          bool
 	BillingMode     string
@@ -210,15 +210,15 @@ func issuePlatformRepairOverrideJWT(tenantID uuid.UUID, tenantSlug string, outle
 	sessionUserID := uuid.New()
 	now := time.Now()
 	claims := terminalClaims{
-		UserID:          sessionUserID.String(),
-		TenantID:        tenantID.String(),
-		TenantSlug:      tenantSlug,
-		OutletID:        outletID.String(),
-		OutletCode:      outletCode,
-		OutletUseCase:   outletUseCase,
-		IsHQUser:        isHQ,
-		Name:            "Platform Repair Access",
-		Role:            "admin",
+		UserID:             sessionUserID.String(),
+		TenantID:           tenantID.String(),
+		TenantSlug:         tenantSlug,
+		OutletID:           outletID.String(),
+		OutletCode:         outletCode,
+		OutletUseCase:      outletUseCase,
+		IsHQUser:           isHQ,
+		Name:               "Platform Repair Access",
+		Role:               "admin",
 		Permissions:        permissions,
 		IsPlatformOwner:    false,
 		SubscriptionExempt: true,
