@@ -461,6 +461,8 @@ func New(ctx context.Context) (*App, error) {
 	// only reached terminals lucky enough to share a pod with the event (see notifications.Hub).
 	notifHub := notificationsHandler.Hub()
 	notifHub.SetRelay(relay)
+	// A sale posted, changed or paid on one device shows on the others at once.
+	entClient.POSOrder.Use(notifmodule.NewOrderChanges(notifHub, log).Hook())
 	// Push the eTIMS fiscal block to the selling cashier's terminal the instant a sale is signed
 	// (sync checkout sign OR async treasury.etims.invoice_transmitted), so the receipt's KRA TIMS
 	// details appear via WebSocket push instead of the terminal polling the receipt endpoint.

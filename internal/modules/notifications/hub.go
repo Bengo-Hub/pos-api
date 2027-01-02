@@ -19,7 +19,7 @@ import (
 
 // Message is the envelope pushed to notification WebSocket clients.
 type Message struct {
-	Type    string `json:"type"` // "order_ready" | "order_ready_for_payment" | "catalog_changed" | "ping"
+	Type    string `json:"type"` // "order_ready" | "order_ready_for_payment" | "catalog_changed" | "orders_changed" | "ping"
 	Payload any    `json:"payload"`
 }
 
